@@ -79,14 +79,14 @@ def _assistant_message(message: Any, tool_calls: list[Any]) -> dict[str, Any]:
         "content": read_field(message, "content"),
         "tool_calls": [
             {
-                "id": read_field(call, "id"),
+                "id": read_field(call, "id") or f"missing_id_{i}",  # same fallback as the executor
                 "type": "function",
                 "function": {
                     "name": read_field(read_field(call, "function"), "name"),
                     "arguments": _echo_arguments(read_field(read_field(call, "function"), "arguments")),
                 },
             }
-            for call in tool_calls
+            for i, call in enumerate(tool_calls)
         ],
     }
 

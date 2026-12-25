@@ -32,4 +32,12 @@ A commit cannot contain its own hash, so each entry's hash is filled in by the n
 - **What we did NOT do:** change `schema.py` or `registry.py`, because no bug was found. Nested Pydantic models as parameters are not tested, because no tool uses them.
 - **Evidence:** 9 passed on the first run. Against a deliberately broken copy, 2 of the 9 failed.
 - **Decision record:** [01](decisions/01-schema-generation.md)
+- Commit: `59eeba0`
+
+## Loop 2: parallel execution
+
+- **What we did:** added `tests/unit/test_executor.py` (calls overlap, order, ids) and `tests/unit/test_loop.py` (message assembly). Fixed `_assistant_message` in `toolcall/loop.py` so a call with an empty id keeps the same id as its reply (defect 1).
+- **What we did NOT do:** fix queued calls using up their timeout, which needs more than 8 calls in one turn and a larger change. Timeouts are tested in loop 4.
+- **Evidence:** red: 1 failed, 7 passed. Green: 8 passed. Full suite: 17 passed.
+- **Decision record:** [02](decisions/02-parallel-execution.md)
 - Commit: _pending_

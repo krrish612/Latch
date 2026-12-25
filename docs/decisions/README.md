@@ -11,7 +11,7 @@ This folder records every architectural and logic decision in the Claude tool-ca
 | # | Decision | Status | One-line summary |
 |---|----------|--------|------------------|
 | 01 | [Schema generation](01-schema-generation.md) | Accepted | Build tool schemas from type hints and docstrings via `pydantic.create_model`. The same model validates the arguments. |
-| 02 | [Parallel execution](02-parallel-execution.md) | Proposed | Run every `tool_use` block in a turn concurrently and send all results back in one `user` message. |
+| 02 | [Parallel execution](02-parallel-execution.md) | Accepted | Run every tool call in a turn concurrently and send back one `role: tool` message per call, in order. |
 | 03 | [Error handling](03-error-handling.md) | Proposed | Every tool-level failure becomes a `tool_result` with `is_error: true`. The loop never raises because of model output. |
 | 04 | [Retries and timeouts](04-retries-and-timeouts.md) | Proposed | Exponential backoff with jitter on 429/529/5xx, per-tool timeouts, a batch deadline, and a max-turn guard. |
 | 05 | [Testing strategy](05-testing-strategy.md) | Proposed | A pytest unit suite with zero network calls, plus a 20-prompt E2E runner that reports pass/fail and latency. |
