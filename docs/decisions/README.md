@@ -4,6 +4,8 @@ This folder records every architectural and logic decision in the Claude tool-ca
 
 > **Status of the codebase:** no implementation exists yet. Every record below is **Proposed**. The "Where it lives" paths are the *planned* layout. When code lands, update the paths to match reality and change the status to **Accepted**.
 
+> **Implementation check in progress.** Each record is being tested against the Groq code and marked Accepted in turn. Progress is in the [build log](../BUILD_LOG.md).
+
 ## Index
 
 | # | Decision | Status | One-line summary |

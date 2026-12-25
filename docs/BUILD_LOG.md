@@ -1,0 +1,27 @@
+# Build log
+
+What was done in each step, what was skipped, and the evidence. The reasoning behind the design is in [decisions/](decisions/README.md).
+
+**How this was run.** The core code in `toolcall/` existed before iteration 0, without tests. The tests, fixes and docs were first drafted in one pass. They were then set aside and replayed from a clean `main`, one loop at a time, so each loop has its own red and green run. Tests that passed against the existing code on the first run are reported that way, not as red-green.
+
+**Audit method.** The `Claude-BugHunter` plugin is installed but could not be loaded as a skill in this session. Three of its checklists (`hunt-exceptional-conditions`, `hunt-race-condition`, `hunt-source-leak`) were read from disk and applied by hand. They target web applications, so only the general ideas applied: malformed input, oversized values, concurrency windows and leaked secrets.
+
+A commit cannot contain its own hash, so each entry's hash is filled in by the next commit.
+
+## Iteration 0: baseline, branch and audit
+
+- **What we did:** read `toolcall/`, `tests/`, `CLAUDE.md` and `docs/decisions/`. Created the branch `feat/tests-docs-and-build-log`. Audited `toolcall/` and found these defects:
+
+  | # | Location | Defect | Fixed in |
+  |---|---|---|---|
+  | 1 | `loop.py` `_assistant_message` | An empty call id is echoed as is, while its tool message gets `missing_id_0`, so the two do not match | Loop 2 |
+  | 2 | `executor.py` `parse_arguments`, `loop.py` `_echo_arguments` | Deeply nested JSON arguments raise `RecursionError` and crash the conversation | Loop 3 |
+  | 3 | `loop.py` `_echo_arguments` | Arguments containing `NaN` are echoed to the API, which is invalid JSON | Loop 3 |
+  | 4 | `tools/calculator.py` | `0 ** -1` raises `ZeroDivisionError`, not `ToolError`; `1e999` returns infinity | Loop 3 |
+  | 5 | `tools/currency.py` | Exact half-cents can round down (119.89 AUD gives 78.87 USD, not 78.88); huge amounts raise `InvalidOperation` | Loop 3 |
+  | 6 | `config.py` `Settings.from_env` | `GROQ_MODEL` in `.env` is ignored, although `.env.example` offers it there | Loop 4 |
+
+- **What we did NOT do:** change any code in this iteration. Three risks are documented and not fixed: timed-out threads keep running, queued calls use up their timeout while waiting ([02](decisions/02-parallel-execution.md)), and the default model is no longer available to most Groq accounts ([04](decisions/04-retries-and-timeouts.md)).
+- **Evidence:** `git status` clean on `main` at `e2babb1`; repo email is GitHub's no-reply address; `pytest` reported "no tests ran".
+- **Decision record:** [index](decisions/README.md)
+- Commit: _pending_
