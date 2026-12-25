@@ -81,3 +81,12 @@ Each entry names its commit by title.
 - **Evidence:** red: `test_default_model_without_an_override` failed on the old model. Green: 157 passed.
 - **Decision record:** [04](decisions/04-retries-and-timeouts.md)
 - Commit: "fix(config): switch default model to qwen/qwen3.8-27b"
+
+## Iteration 8: execution policies
+
+- **What we did:** added five opt-in options to `ToolRegistry.register()`: `concurrency`, `sync_group`, `cache`, `max_calls` and `requires_approval`. Replaced the wait loop in `toolcall/executor.py` with a small scheduler, added `RunState` for memory between turns, and added `approval_handler` to `run_conversation()`. Existing tools stay parallel.
+- **Behaviour change:** a tool's timeout now holds even when an earlier call in the same turn is slower. Before, such a call could overrun its timeout and still count as a success.
+- **What we did NOT do:** run the live E2E suite, because no `GROQ_API_KEY` is set. No new dependency, no cache that outlives a run, no async approval handler.
+- **Evidence:** red: 5 registration tests, then 5 scheduling tests, then 15 cache, limit and approval tests failed before their code existed. The timeout test failed on the old executor. The two cache key edge cases were written together with their fix and proved by removing it. Eight deliberate faults in a scratch copy were all caught. Green: 192 passed with the network blocked.
+- **Decision records:** [06](decisions/06-execution-policies.md) (new), [02](decisions/02-parallel-execution.md), [04](decisions/04-retries-and-timeouts.md)
+- Commit: "feat(executor): add per-tool execution policies"

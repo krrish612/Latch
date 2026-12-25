@@ -58,3 +58,19 @@ def test_batch_deadline_caps_the_whole_turn(registry):
     outcomes = execute_tool_calls(calls, registry, default_timeout_s=8, batch_deadline_s=0.2)
     assert time.monotonic() - start < 3
     assert all("batch deadline of 0.2s" in o.content for o in outcomes)
+
+
+def test_timeout_holds_even_when_an_earlier_call_is_slower():
+    registry = ToolRegistry()
+
+    @registry.register(name="slow")
+    @registry.register(name="strict", timeout_s=0.1)
+    def work(delay: float) -> str:
+        """Sleep."""
+        time.sleep(delay)
+        return "done"
+
+    calls = [tool_call("a", "slow", {"delay": 0.5}), tool_call("b", "strict", {"delay": 0.3})]
+    slow, strict = execute_tool_calls(calls, registry)
+    assert slow.content == "done"
+    assert "strict timed out after 0.1s" in strict.content

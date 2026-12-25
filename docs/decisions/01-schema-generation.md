@@ -43,7 +43,7 @@ The generated Pydantic model is kept in the registry next to the function. At ca
 
 | Item | Location |
 |---|---|
-| Schema builder | `toolcall/schema.py` → `function_to_tool(fn, *, name, timeout_s) -> ToolSpec` |
+| Schema builder | `toolcall/schema.py` → `function_to_tool(fn, *, name, timeout_s, ...) -> ToolSpec`; the policy options are in [06](06-execution-policies.md) |
 | Groq tool format | `toolcall/schema.py` → `ToolSpec.to_groq()` |
 | Docstring parser | `toolcall/schema.py` → `_parse_docstring(doc)` |
 | Title stripping | `toolcall/schema.py` → `_clean_schema(schema)` |

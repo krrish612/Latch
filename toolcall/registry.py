@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Callable, Iterator, overload
 
-from toolcall.schema import ToolSpec, function_to_tool
+from toolcall.schema import Concurrency, ToolSpec, function_to_tool
 
 
 class ToolRegistry:
@@ -15,14 +15,23 @@ class ToolRegistry:
     def register(self, fn: Callable[..., Any]) -> Callable[..., Any]: ...
     @overload
     def register(
-        self, fn: None = None, *, name: str | None = None, timeout_s: float | None = None
+        self,
+        fn: None = None,
+        *,
+        name: str | None = None,
+        timeout_s: float | None = None,
+        concurrency: Concurrency = "parallel",
+        sync_group: str | None = None,
+        cache: bool = False,
+        max_calls: int | None = None,
+        requires_approval: bool = False,
     ) -> Callable[[Callable[..., Any]], Callable[..., Any]]: ...
 
-    def register(self, fn=None, *, name=None, timeout_s=None):
+    def register(self, fn=None, **options):
         """Register a function as a tool. Works as `register(fn)` or `@register(timeout_s=2)`."""
 
         def _add(f: Callable[..., Any]) -> Callable[..., Any]:
-            spec = function_to_tool(f, name=name, timeout_s=timeout_s)
+            spec = function_to_tool(f, **options)
             if spec.name in self._tools:
                 raise ValueError(f"Tool '{spec.name}' is already registered.")
             self._tools[spec.name] = spec

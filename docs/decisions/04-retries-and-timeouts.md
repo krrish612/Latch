@@ -15,7 +15,7 @@ Three separate guards, one per layer:
 - The SDK client is built with `max_retries=0`, so retries happen in exactly one place and are fully visible in logs and tests.
 
 **b) Tool timeouts: inside `execute_tool_calls()`**
-- Each tool has a timeout (`ToolSpec.timeout_s`, default 5 s), passed to `future.result(timeout=...)`.
+- Each tool has a timeout (`ToolSpec.timeout_s`, default 5 s). `execute_tool_calls()` enforces it from the moment the call is submitted, however slow the other calls are. Time spent waiting behind an exclusive call, a sync group or an identical cached call does not count ([06](06-execution-policies.md)).
 - The whole batch also has a deadline (default 15 s), so a 10-tool batch can't take 10 × 5 s.
 - A timed-out call becomes an error outcome. The other results in the batch are still returned.
 
