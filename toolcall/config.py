@@ -16,7 +16,8 @@ class Settings:
     model: str = DEFAULT_MODEL
     max_turns: int = 8
     temperature: float = 0.0
-    max_completion_tokens: int = 1024
+    # Below the 1,000 output tokens per minute of Groq's on-demand tier (decision 04).
+    max_completion_tokens: int = 512
 
     # Tool execution (docs/decisions/02, 04)
     tool_timeout_s: float = 5.0

@@ -118,3 +118,20 @@ Each entry names its commit by title.
 - **Evidence:** red: `tests/unit/test_trace.py` failed on the missing module. Green: 223 passed with the network blocked, 27 of them new. Of 11 deliberate faults in a scratch copy, 3 survived at first. The tests were tightened until all 11 were caught.
 - **Decision record:** [07](decisions/07-trace-and-replay.md)
 - Commit: "feat(trace): record conversations and replay them offline"
+
+## Iteration 11: second live run and a lower output limit
+
+- **Live result:** the owner approved a second run of the 20 prompts against `qwen/qwen3.8-27b`, on `main` at `e49d189`. It took 4m39s and **17 of 20 passed**.
+
+  | Failed case | What the report showed |
+  |---|---|
+  | `error-negative-root` | The model sent `{"x":16}` instead of `-16`, so `square_root` correctly returned 4.0. This is a model mistake, not a bug in Latch. |
+  | `single-currency` | `429` "Request too large" until all 5 retries ran out, on turn 1 |
+  | `parallel-weather` | The same `429`, on turn 2, after both tool calls had succeeded |
+
+- **Cause of the 429s:** Groq reported a limit of 1,000 output tokens per minute and a request for 1,024, which was our default `max_completion_tokens`. Other requests with the same setting were accepted, so the limit is not enforced on every request.
+- **What we did:** lowered the default from 1024 to 512. It can still be set through `Settings`. Updated the status in `README.md`.
+- **What we did NOT do:** run the prompts again, so **512 is not verified live**. The case `error-negative-root` is unchanged, because it reports a real model mistake. The first run did not record arguments, so its failure is only likely to have the same cause.
+- **Evidence:** red: `test_output_token_limit_is_sent_and_can_be_overridden` failed on 1024 for the default; the override case passed from the start. Green: 225 passed with the network blocked.
+- **Decision records:** [04](decisions/04-retries-and-timeouts.md), [05](decisions/05-testing-strategy.md)
+- Commit: "fix(config): lower the default output limit to 512 tokens"

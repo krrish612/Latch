@@ -4,7 +4,7 @@
 
 ## 1. What it is
 
-Three separate guards, one per layer:
+Four separate guards:
 
 **a) API retries: `call_with_backoff()`**
 - Retries on `408`, `409`, `429`, `5xx`, and connection or timeout errors.
@@ -21,6 +21,9 @@ Three separate guards, one per layer:
 
 **c) Loop guard: `Settings.max_turns` (default 8)**
 - Counts API round-trips. When it reaches the cap, the loop stops and returns `status="max_turns"` along with the transcript so far.
+
+**d) Output limit: `Settings.max_completion_tokens` (default 512)**
+- Sent with every request. Groq checks this number, not the tokens actually used, against the account's output tokens per minute. In a live run, an on-demand account with a limit of 1,000 had requests for 1,024 rejected with `429` "Request too large".
 
 ## 2. Why we chose this approach
 
@@ -45,6 +48,8 @@ Three separate guards, one per layer:
 - **Timeouts are cooperative.** A timed-out thread keeps running in the background until its function returns. We shut the executor down with `wait=False, cancel_futures=True` so the turn moves on, but a truly hung tool still holds a thread. Real I/O tools **must** set their own socket or HTTP timeouts, below `timeout_s`. If a tool ever needs to be truly killable, move it to a subprocess.
 - **The default model is a preview model.** `DEFAULT_MODEL` is `qwen/qwen3.8-27b`. Groq says [preview models](https://console.groq.com/docs/models) are for evaluation and may be withdrawn at short notice. It was chosen because, in Groq's tables on 2026-12-25, it was the model open to all accounts that supports parallel tool calls ([02](02-parallel-execution.md)). `GROQ_MODEL` overrides it.
 - `max_turns=8` is a guess. The E2E chained-call prompts should need at most 3–4 turns, so 8 leaves headroom. Tune it from the E2E turn-count data.
+- **Answers longer than 512 tokens are cut off** and returned as `status="truncated"`. A tool call could be cut off too; we have not seen how Groq reports that. Accounts with a higher limit can raise the setting.
+- **512 does not end rate limits.** Two requests in one minute can still pass 1,000 tokens, so the retries above are still needed. 512 has not been tried live yet.
 - Jitter makes retry timing non-deterministic, so tests inject the RNG and sleep function.
 
 ## 4. Where it lives
@@ -79,3 +84,4 @@ This record was first written for the Anthropic Messages API, before any code ex
 5. **Choice:** the hung-tool tests wait on an event that is released when the test ends, so no thread is left running.
 6. **Shortcut rejected:** changing the default model here. Groq has retired it for most accounts, but the replacement is the project owner's choice.
 7. **Later change:** the owner approved a new default, `qwen/qwen3.8-27b`. The test was changed first and failed on the old model.
+8. **Later change:** `max_completion_tokens` went from 1024 to 512, after two prompts in the second live run used up all 5 retries on "Request too large". The test was written first and failed on 1024.
