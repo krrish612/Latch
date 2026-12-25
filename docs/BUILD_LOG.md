@@ -24,4 +24,12 @@ A commit cannot contain its own hash, so each entry's hash is filled in by the n
 - **What we did NOT do:** change any code in this iteration. Three risks are documented and not fixed: timed-out threads keep running, queued calls use up their timeout while waiting ([02](decisions/02-parallel-execution.md)), and the default model is no longer available to most Groq accounts ([04](decisions/04-retries-and-timeouts.md)).
 - **Evidence:** `git status` clean on `main` at `e2babb1`; repo email is GitHub's no-reply address; `pytest` reported "no tests ran".
 - **Decision record:** [index](decisions/README.md)
+- Commit: `9dbe2bb`
+
+## Loop 1: schema generation
+
+- **What we did:** added `tests/unit/test_schema.py`, covering `function_to_tool`, `ToolSpec.to_groq`, `_parse_docstring`, `_clean_schema` and `ToolRegistry`. Updated record 01 for Groq.
+- **What we did NOT do:** change `schema.py` or `registry.py`, because no bug was found. Nested Pydantic models as parameters are not tested, because no tool uses them.
+- **Evidence:** 9 passed on the first run. Against a deliberately broken copy, 2 of the 9 failed.
+- **Decision record:** [01](decisions/01-schema-generation.md)
 - Commit: _pending_
