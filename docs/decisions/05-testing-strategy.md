@@ -24,8 +24,9 @@ Case("parallel-weather", "parallel", "What's the weather in Paris and in Tokyo?"
 - Categories: single call (4), parallel calls (4), bad args and edge cases (5), chained calls (4), no-tool (3).
 - For each case it records pass/fail, which check failed, latency (including retry waits), turn count and the tools called, then prints a summary table.
 - **Pass criteria check behaviour, not wording:** the run ended with `status="ok"`; the right tools were called the right number of times; parallel cases issued their calls in one turn; chained cases took enough turns; error cases, and only those, produced a tool error. Error cases may retry the same tool.
+- A failed case also prints each tool call's arguments, error flag and output (cut to 200 characters), and how long it waited for retries.
 - The runner's own checks are unit-tested offline.
-- **The runner has not been run against the live API yet.** The prompts and expectations are untested against a real model.
+- **First live run:** 19 of 20 passed on `qwen/qwen3.8-27b`. The [build log](../BUILD_LOG.md) (iteration 9) has the details. No prompt covers the execution policies in [06](06-execution-policies.md).
 
 ## 2. Why we chose this approach
 
@@ -57,7 +58,7 @@ Case("parallel-weather", "parallel", "What's the weather in Paris and in Tokyo?"
 | Network block | `tests/conftest.py` → `_block_network` (autouse, session scope) |
 | Unit tests | `tests/unit/` → `test_schema.py`, `test_tools.py`, `test_calculator.py`, `test_errors.py`, `test_executor.py`, `test_timeouts.py`, `test_client_retry.py`, `test_config.py`, `test_loop.py`, `test_network_block.py`, `test_e2e_runner.py` |
 | E2E cases | `tests/e2e/cases.py` → `Case`, `CASES` |
-| E2E runner and report | `tests/e2e/run_e2e.py` → `main()`, `run_case()`, `check()`, `print_report()` |
+| E2E runner and report | `tests/e2e/run_e2e.py` → `main()`, `run_case()`, `check()`, `call_details()`, `print_report()` |
 | Commands | `python -m pytest` (unit) · `RUN_E2E=1 python -m tests.e2e.run_e2e` (E2E) |
 
 ## 5. Superseded design
@@ -78,4 +79,5 @@ This record was first written for the Anthropic Messages API, before any code ex
 4. **Choice:** error cases accept repeated calls to the same tool, because a model may retry. All other cases need exact call counts.
 5. **Shortcut rejected:** checking the answer's wording, which changes between runs and models.
 6. **Dropped from the original plan:** `--repeat N` and the JSON report. The summary table covers what is needed now.
-7. **Not done:** no live Groq call was made, so the 20 prompts are untested against a real model.
+7. **Not done at that point:** no live Groq call was made, so the 20 prompts were untested against a real model.
+8. **Gap found by the first live run:** `error-negative-root` failed, but the report did not show what the model had sent. Failed cases now print their tool calls. The runner reads them from the `ConversationResult`, so `toolcall/` did not change.

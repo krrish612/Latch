@@ -101,6 +101,8 @@ RUN_E2E=1 python -m tests.e2e.run_e2e
 # Windows PowerShell: $env:RUN_E2E = "1"; python -m tests.e2e.run_e2e
 ```
 
+Status: the first live run, on `qwen/qwen3.8-27b`, passed 19 of 20 prompts in 5m15s, including waits for rate limits. The cause of the one failure is not confirmed yet, and no prompt covers the execution policies. Details are in the [build log](docs/BUILD_LOG.md).
+
 ## How it works
 
 `run_conversation()` sends the prompt and tool schemas to Groq. If the model asks for tools, Latch runs them, sends the results back, and repeats until the model answers.
