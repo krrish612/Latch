@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from tests.fakes import FakeClient, text_response, tool_call, tool_calls_response
+from tests.fakes import FakeClient, connection_error, status_error, text_response, tool_call, tool_calls_response
 from toolcall import Settings, run_conversation
 from toolcall.tools import default_registry
 
@@ -82,3 +82,33 @@ def test_bad_arguments_are_reported_and_echoed_as_valid_json(raw):
     assistant, reply = client.calls[1]["messages"][2:]
     assert assistant["tool_calls"][0]["function"]["arguments"] == "{}"
     assert "error" in json.loads(reply["content"])
+
+
+def test_max_turns_returns_a_status_instead_of_raising():
+    call = tool_calls_response(tool_call("c", "square_root", {"x": 4}))
+    result, client, _ = converse(call, call, call, max_turns=3)
+    assert (result.status, result.text, result.turns) == ("max_turns", None, 3)
+    assert "3 turns" in result.error
+    assert len(client.calls) == 3
+
+
+def test_retryable_api_errors_are_retried_inside_a_turn():
+    result, _, sleeps = converse(status_error(429), connection_error(), text_response("ok"))
+    assert (result.status, result.turns, sleeps) == ("ok", 1, [1, 2])
+
+
+@pytest.mark.parametrize("script", [[status_error(503)] * 3, [status_error(401)]], ids=["exhausted", "auth"])
+def test_api_failure_returns_a_status_instead_of_raising(script):
+    result, _, _ = converse(*script, max_retries=2)
+    assert (result.status, result.text) == ("api_error", None)
+    assert "HTTP" in result.error
+
+
+def test_response_without_choices_is_an_api_error():
+    result, _, _ = converse({"choices": []})
+    assert (result.status, result.error) == ("api_error", "Response contained no choices.")
+
+
+def test_cut_off_answer_is_reported_as_truncated():
+    result, _, _ = converse(text_response("The answ", finish_reason="length"))
+    assert (result.status, result.text) == ("truncated", "The answ")

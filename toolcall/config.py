@@ -5,6 +5,8 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
+from dotenv import load_dotenv
+
 DEFAULT_MODEL = "llama-3.3-70b-versatile"
 
 
@@ -30,5 +32,6 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> "Settings":
-        """Build settings, letting GROQ_MODEL override the default model."""
+        """Build settings, letting GROQ_MODEL (environment or `.env`) override the default model."""
+        load_dotenv()
         return cls(model=os.environ.get("GROQ_MODEL") or DEFAULT_MODEL)

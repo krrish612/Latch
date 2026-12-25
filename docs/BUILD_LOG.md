@@ -48,4 +48,12 @@ A commit cannot contain its own hash, so each entry's hash is filled in by the n
 - **What we did NOT do:** hide the text of unexpected exceptions from the model. The first 200 characters still reach it, which helps it recover. The risk is noted in record 03.
 - **Evidence:** red: 9 failed, 85 passed. Green: 94 passed. Full suite: 106 passed.
 - **Decision record:** [03](decisions/03-error-handling.md)
+- Commit: `8408be9`
+
+## Loop 4: retries and timeouts
+
+- **What we did:** added `tests/unit/test_client_retry.py`, `test_timeouts.py` and `test_config.py`, and extended `test_loop.py` with `max_turns`, retry and API failure tests. Fixed `Settings.from_env` in `toolcall/config.py` so it reads `GROQ_MODEL` from `.env` (defect 6).
+- **What we did NOT do:** change `DEFAULT_MODEL`, although Groq shut it down for free and developer accounts on 2026-08-16. That is the owner's decision. Timed-out threads still run until their function returns, because Python cannot stop them safely.
+- **Evidence:** red: 1 failed, 45 passed. Green: 46 passed. Full suite: 142 passed. Against a deliberately broken copy, 5 retry and timeout tests failed.
+- **Decision record:** [04](decisions/04-retries-and-timeouts.md)
 - Commit: _pending_
