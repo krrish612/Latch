@@ -1,29 +1,30 @@
 # 04 — Retries and timeouts
 
-**Status:** Proposed
+**Status:** Accepted (Groq). The original Anthropic-specific design is **Superseded**; see section 5.
 
 ## 1. What it is
 
 Three separate guards, one per layer:
 
 **a) API retries: `call_with_backoff()`**
-- Retries on `429 rate_limit_error`, `529 overloaded_error`, `5xx`, and connection or timeout errors.
+- Retries on `408`, `409`, `429`, `5xx`, and connection or timeout errors.
+- Also retries a `400` with code `tool_use_failed`. Groq returns it when the model produces a malformed tool call, which is sampling variance and not a bug in our request.
 - Does **not** retry other `4xx` errors (400 invalid request, 401, 403, 404). Those are bugs or configuration problems, and retrying won't fix them.
-- Delay = `min(cap, base * 2**attempt)` with full jitter (`random.uniform(0, delay)`). If the response has a `retry-after` header, the delay is at least that value.
+- Delay = `min(cap, base * 2**attempt)` with full jitter (`random.uniform(0, delay)`). If the response has a `retry-after-ms` or `retry-after` header (in seconds), the delay is at least that value. If the server asks for more than `max_retry_after_s` (60 s, for example a daily quota), we give up at once.
 - Defaults: `base=1s`, `cap=30s`, `max_retries=5`. When retries run out, the loop returns `status="api_error"` (see [03](03-error-handling.md)).
 - The SDK client is built with `max_retries=0`, so retries happen in exactly one place and are fully visible in logs and tests.
 
-**b) Tool timeouts: inside `execute_tool_uses()`**
+**b) Tool timeouts: inside `execute_tool_calls()`**
 - Each tool has a timeout (`ToolSpec.timeout_s`, default 5 s), passed to `future.result(timeout=...)`.
 - The whole batch also has a deadline (default 15 s), so a 10-tool batch can't take 10 × 5 s.
-- A timed-out call becomes an `is_error` result. The other results in the batch are still returned.
+- A timed-out call becomes an error outcome. The other results in the batch are still returned.
 
-**c) Loop guard: `run_conversation(max_turns=8)`**
+**c) Loop guard: `Settings.max_turns` (default 8)**
 - Counts API round-trips. When it reaches the cap, the loop stops and returns `status="max_turns"` along with the transcript so far.
 
 ## 2. Why we chose this approach
 
-- **Rate limits are expected, not exceptional.** Under load, 429 and 529 are normal. Exponential backoff with jitter is the standard way to avoid synchronised retry storms, and honouring `retry-after` uses the server's own guidance.
+- **Rate limits are expected, not exceptional.** Under load, 429 and 503 are normal. Exponential backoff with jitter is the standard way to avoid synchronised retry storms, and honouring `retry-after` uses the server's own guidance.
 - **One retry layer.** Retrying in both the SDK and our wrapper multiplies attempts (2 SDK × 5 ours = 10+ hidden calls) and makes latency unpredictable. Owning the retries makes them testable with a fake clock.
 - **Tools fail slowly as well as loudly.** A hung network call is worse than an exception, because it holds the conversation open. Per-tool timeouts turn "slow" into a normal error the model can handle.
 - **The model can loop.** Repeated failing tool calls, or chained calls that never converge, would otherwise burn tokens without limit. A turn cap bounds cost and latency.
@@ -42,17 +43,39 @@ Three separate guards, one per layer:
 
 **Known costs:**
 - **Timeouts are cooperative.** A timed-out thread keeps running in the background until its function returns. We shut the executor down with `wait=False, cancel_futures=True` so the turn moves on, but a truly hung tool still holds a thread. Real I/O tools **must** set their own socket or HTTP timeouts, below `timeout_s`. If a tool ever needs to be truly killable, move it to a subprocess.
+- **The default model is a preview model.** `DEFAULT_MODEL` is `qwen/qwen3.8-27b`. Groq says [preview models](https://console.groq.com/docs/models) are for evaluation and may be withdrawn at short notice. It was chosen because, in Groq's tables on 2026-12-25, it was the model open to all accounts that supports parallel tool calls ([02](02-parallel-execution.md)). `GROQ_MODEL` overrides it.
 - `max_turns=8` is a guess. The E2E chained-call prompts should need at most 3–4 turns, so 8 leaves headroom. Tune it from the E2E turn-count data.
 - Jitter makes retry timing non-deterministic, so tests inject the RNG and sleep function.
 
-## 4. Where it lives (planned)
+## 4. Where it lives
 
 | Item | Location |
 |---|---|
-| API retry wrapper | `toolcall/client.py` → `call_with_backoff(client, *, sleep=time.sleep, rng=random.random, **kwargs)` |
-| Retryable classification | `toolcall/client.py` → `_is_retryable(exc) -> bool`, `_retry_after_seconds(exc) -> float \| None` |
-| Client construction | `toolcall/client.py` → `make_client()` (`Anthropic(max_retries=0)`, key from the `ANTHROPIC_API_KEY` env var) |
-| Tool and batch timeouts | `toolcall/executor.py` → `execute_tool_uses(..., batch_deadline_s=15.0)`; `ToolSpec.timeout_s` in `toolcall/registry.py` |
-| Turn guard | `toolcall/loop.py` → `run_conversation(prompt, *, max_turns=8)` |
-| Config defaults | `toolcall/config.py` → `Settings` |
-| Tests | `tests/unit/test_client_retry.py` (fake sleep, `retry-after`, non-retryable 4xx), `tests/unit/test_timeouts.py`, `tests/unit/test_loop.py` (max-turn guard) |
+| API retry wrapper | `toolcall/client.py` → `call_with_backoff(create, *, settings, sleep, rng, **kwargs)` |
+| Delay calculation | `toolcall/client.py` → `compute_delay(attempt, base, cap, rng)` |
+| Retryable classification | `toolcall/client.py` → `is_retryable(exc)`, `retry_after_seconds(exc)` |
+| Client construction | `toolcall/client.py` → `make_client()` (`groq.Groq(max_retries=0)`, key from `GROQ_API_KEY` in the environment or `.env`) |
+| Tool and batch timeouts | `toolcall/executor.py` → `execute_tool_calls()`; `ToolSpec.timeout_s` in `toolcall/schema.py` |
+| Turn guard | `toolcall/loop.py` → `run_conversation()` |
+| Defaults and `GROQ_MODEL` override | `toolcall/config.py` → `Settings`, `Settings.from_env()` |
+| Tests | `tests/unit/test_client_retry.py`, `tests/unit/test_executor.py` (timeouts), `tests/unit/test_loop.py` (turn guard), `tests/unit/test_config.py` |
+
+## 5. Superseded design
+
+This record was first written for the Anthropic Messages API, before any code existed. The project moved to Groq before implementation, so the left column was never built. The default model is the exception: it was in the code and was replaced later.
+
+| Original (**Superseded**) | Current (**Accepted**) |
+|---|---|
+| Retry `529 overloaded_error` | Retry any `5xx`, and `400` with code `tool_use_failed` |
+| `Anthropic(max_retries=0)`, key in `ANTHROPIC_API_KEY` | `groq.Groq(max_retries=0)`, key in `GROQ_API_KEY` |
+| Default model `llama-3.3-70b-versatile` | Default model `qwen/qwen3.8-27b`. Groq [shut the old one down](https://console.groq.com/docs/deprecations) for free and developer accounts on 2026-08-16 |
+
+## 6. Step-by-Step Implementation Log
+
+1. Wrote `tests/unit/test_client_retry.py`, `test_timeouts.py` and `test_config.py`, and added the turn guard and API failure tests to `test_loop.py`.
+2. **Bug caught:** `Settings.from_env()` ignored `GROQ_MODEL` in `.env`, although `.env.example` offers it there. **Fix:** it now calls `load_dotenv()` first, as `make_client()` does.
+3. The retry and timeout tests passed on the first run. Checked them against a broken copy (no jitter or cap, `retry-after` ignored, no batch deadline): 5 tests failed, as they should.
+4. **Choice:** inject `sleep` and `rng`, so retry tests take no real time and check exact delays.
+5. **Choice:** the hung-tool tests wait on an event that is released when the test ends, so no thread is left running.
+6. **Shortcut rejected:** changing the default model here. Groq has retired it for most accounts, but the replacement is the project owner's choice.
+7. **Later change:** the owner approved a new default, `qwen/qwen3.8-27b`. The test was changed first and failed on the old model.

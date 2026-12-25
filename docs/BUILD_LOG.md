@@ -1,0 +1,83 @@
+# Build log
+
+What was done in each step, what was skipped, and the evidence. The reasoning behind the design is in [decisions/](decisions/README.md).
+
+**How this was run.** The core code in `toolcall/` existed before iteration 0, without tests. The tests, fixes and docs were first drafted in one pass. They were then set aside and replayed from a clean `main`, one loop at a time, so each loop has its own red and green run. Tests that passed against the existing code on the first run are reported that way, not as red-green.
+
+**Audit method.** The `Claude-BugHunter` plugin is installed but could not be loaded as a skill in this session. Three of its checklists (`hunt-exceptional-conditions`, `hunt-race-condition`, `hunt-source-leak`) were read from disk and applied by hand. They target web applications, so only the general ideas applied: malformed input, oversized values, concurrency windows and leaked secrets.
+
+Each entry names its commit by title.
+
+## Iteration 0: baseline, branch and audit
+
+- **What we did:** read `toolcall/`, `tests/`, `CLAUDE.md` and `docs/decisions/`. Created the branch `feat/tests-docs-and-build-log`. Audited `toolcall/` and found these defects:
+
+  | # | Location | Defect | Fixed in |
+  |---|---|---|---|
+  | 1 | `loop.py` `_assistant_message` | An empty call id is echoed as is, while its tool message gets `missing_id_0`, so the two do not match | Loop 2 |
+  | 2 | `executor.py` `parse_arguments`, `loop.py` `_echo_arguments` | Deeply nested JSON arguments raise `RecursionError` and crash the conversation | Loop 3 |
+  | 3 | `loop.py` `_echo_arguments` | Arguments containing `NaN` are echoed to the API, which is invalid JSON | Loop 3 |
+  | 4 | `tools/calculator.py` | `0 ** -1` raises `ZeroDivisionError`, not `ToolError`; `1e999` returns infinity | Loop 3 |
+  | 5 | `tools/currency.py` | Exact half-cents can round down (119.89 AUD gives 78.87 USD, not 78.88); huge amounts raise `InvalidOperation` | Loop 3 |
+  | 6 | `config.py` `Settings.from_env` | `GROQ_MODEL` in `.env` is ignored, although `.env.example` offers it there | Loop 4 |
+
+- **What we did NOT do:** change any code in this iteration. Three risks are documented and not fixed: timed-out threads keep running, queued calls use up their timeout while waiting ([02](decisions/02-parallel-execution.md)), and the default model is no longer available to most Groq accounts ([04](decisions/04-retries-and-timeouts.md)).
+- **Evidence:** `git status` clean on `main` at `e2babb1`; repo email is GitHub's no-reply address; `pytest` reported "no tests ran".
+- **Decision record:** [index](decisions/README.md)
+- Commit: "docs: start build log with baseline audit"
+
+## Loop 1: schema generation
+
+- **What we did:** added `tests/unit/test_schema.py`, covering `function_to_tool`, `ToolSpec.to_groq`, `_parse_docstring`, `_clean_schema` and `ToolRegistry`. Updated record 01 for Groq.
+- **What we did NOT do:** change `schema.py` or `registry.py`, because no bug was found. Nested Pydantic models as parameters are not tested, because no tool uses them.
+- **Evidence:** 9 passed on the first run. Against a deliberately broken copy, 2 of the 9 failed.
+- **Decision record:** [01](decisions/01-schema-generation.md)
+- Commit: "test(schema): add unit tests and log 01-schema-generation"
+
+## Loop 2: parallel execution
+
+- **What we did:** added `tests/unit/test_executor.py` (calls overlap, order, ids) and `tests/unit/test_loop.py` (message assembly). Fixed `_assistant_message` in `toolcall/loop.py` so a call with an empty id keeps the same id as its reply (defect 1).
+- **What we did NOT do:** fix queued calls using up their timeout, which needs more than 8 calls in one turn and a larger change. Timeouts are tested in loop 4.
+- **Evidence:** red: 1 failed, 7 passed. Green: 8 passed. Full suite: 17 passed.
+- **Decision record:** [02](decisions/02-parallel-execution.md)
+- Commit: "test(executor): cover parallel calls and fix mismatched ids for calls without one"
+
+## Loop 3: error handling and tools
+
+- **What we did:** added `tests/unit/test_calculator.py`, `test_tools.py` and `test_errors.py`, and extended `test_loop.py`. Fixed defects 2 to 5 in `parse_arguments` (`executor.py`), `_echo_arguments` (`loop.py`), `_eval_node` and `_safe_pow` (`tools/calculator.py`), and `convert_currency` (`tools/currency.py`).
+- **What we did NOT do:** hide the text of unexpected exceptions from the model. The first 200 characters still reach it, which helps it recover. The risk is noted in record 03.
+- **Evidence:** red: 9 failed, 85 passed. Green: 94 passed. Full suite: 106 passed.
+- **Decision record:** [03](decisions/03-error-handling.md)
+- Commit: "fix(tools): keep bad arguments, calculator and currency failures as tool errors"
+
+## Loop 4: retries and timeouts
+
+- **What we did:** added `tests/unit/test_client_retry.py`, `test_timeouts.py` and `test_config.py`, and extended `test_loop.py` with `max_turns`, retry and API failure tests. Fixed `Settings.from_env` in `toolcall/config.py` so it reads `GROQ_MODEL` from `.env` (defect 6).
+- **What we did NOT do:** change `DEFAULT_MODEL`, although Groq shut it down for free and developer accounts on 2026-08-16. That is the owner's decision. Timed-out threads still run until their function returns, because Python cannot stop them safely.
+- **Evidence:** red: 1 failed, 45 passed. Green: 46 passed. Full suite: 142 passed. Against a deliberately broken copy, 5 retry and timeout tests failed.
+- **Decision record:** [04](decisions/04-retries-and-timeouts.md)
+- Commit: "fix(config): read GROQ_MODEL from .env and test retries, timeouts and turn limit"
+
+## Loop 5: testing strategy and E2E runner
+
+- **What we did:** added `tests/unit/test_network_block.py`, `tests/unit/test_e2e_runner.py`, `tests/e2e/cases.py` (`CASES`, 20 prompts) and `tests/e2e/run_e2e.py` (`main`, `run_case`, `check`, `print_report`).
+- **What we did NOT do:** run the prompts against Groq, because live calls need approval. Dropped `--repeat N` and the JSON report from the original plan as unnecessary for now.
+- **Evidence:** red: `test_e2e_runner.py` failed on the missing `tests.e2e` module. Green: 15 passed. Full suite: 157 passed. Without `RUN_E2E=1` the runner exits with code 2 and makes no calls. With the network blocker removed in a copy, its test failed.
+- **Decision record:** [05](decisions/05-testing-strategy.md)
+- Commit: "test(e2e): add gated 20-prompt runner and network block test"
+
+## Iteration 6: repo essentials and final check
+
+- **What we did:** added the root `README.md` and `LICENSE` (MIT). Updated `CLAUDE.md` for Groq, kept its decision-record rule, and added a rule to update this log. Rewrote the flow diagram and layout in `decisions/README.md` to match the code.
+- **What we did NOT do:** change `DEFAULT_MODEL`, run live Groq calls, push, or open a pull request. All four need the owner's approval.
+- **Evidence:** full suite: 157 passed with the network blocked. Every file and function named in the records' "Where it lives" tables was checked against the code by a script. The secret and personal data scan was clean on every commit before this one; this one is scanned when it is committed.
+- **Decision record:** [index](decisions/README.md)
+- Commit: "docs: add README and MIT license, sync docs with the Groq code"
+
+## Iteration 7: default model
+
+- **What we did:** changed `DEFAULT_MODEL` in `toolcall/config.py` from `llama-3.3-70b-versatile` to `qwen/qwen3.8-27b`, with the owner's approval. Groq shut the old model down for free and developer accounts on 2026-08-16. Updated `.env.example`, `README.md` and record 04.
+- **What we did NOT do:** call the new model, because live calls are not approved yet. Its status and parallel tool support come from Groq's documentation on 2026-12-25. No reasoning options were added to the request: Groq documents that this model returns no reasoning tokens by default.
+- **Evidence:** red: `test_default_model_without_an_override` failed on the old model. Green: 157 passed.
+- **Decision record:** [04](decisions/04-retries-and-timeouts.md)
+- Commit: "fix(config): switch default model to qwen/qwen3.8-27b"

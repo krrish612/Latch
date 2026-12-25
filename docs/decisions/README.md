@@ -1,18 +1,18 @@
 # Decision Records
 
-This folder records every architectural and logic decision in the Claude tool-calling layer: what was decided, why, what we rejected, and where the code lives.
+This folder records every architectural and logic decision in Latch, a Groq tool-calling layer: what was decided, why, what we rejected, and where the code lives.
 
-> **Status of the codebase:** no implementation exists yet. Every record below is **Proposed**. The "Where it lives" paths are the *planned* layout. When code lands, update the paths to match reality and change the status to **Accepted**.
+> **Status of the codebase:** every record below is implemented and **Accepted**. The first drafts targeted the Anthropic API; that design is **Superseded**, and section 5 of each record says what changed. The [build log](../BUILD_LOG.md) has the evidence for each step.
 
 ## Index
 
 | # | Decision | Status | One-line summary |
 |---|----------|--------|------------------|
-| 01 | [Schema generation](01-schema-generation.md) | Proposed | Build tool schemas from type hints and docstrings via `pydantic.create_model`. The same model validates the arguments. |
-| 02 | [Parallel execution](02-parallel-execution.md) | Proposed | Run every `tool_use` block in a turn concurrently and send all results back in one `user` message. |
-| 03 | [Error handling](03-error-handling.md) | Proposed | Every tool-level failure becomes a `tool_result` with `is_error: true`. The loop never raises because of model output. |
-| 04 | [Retries and timeouts](04-retries-and-timeouts.md) | Proposed | Exponential backoff with jitter on 429/529/5xx, per-tool timeouts, a batch deadline, and a max-turn guard. |
-| 05 | [Testing strategy](05-testing-strategy.md) | Proposed | A pytest unit suite with zero network calls, plus a 20-prompt E2E runner that reports pass/fail and latency. |
+| 01 | [Schema generation](01-schema-generation.md) | Accepted | Build tool schemas from type hints and docstrings via `pydantic.create_model`. The same model validates the arguments. |
+| 02 | [Parallel execution](02-parallel-execution.md) | Accepted | Run every tool call in a turn concurrently and send back one `role: tool` message per call, in order. |
+| 03 | [Error handling](03-error-handling.md) | Accepted | Every tool-level failure becomes a `role: tool` message containing `{"error": ...}`. The loop never raises because of model output. |
+| 04 | [Retries and timeouts](04-retries-and-timeouts.md) | Accepted | Exponential backoff with jitter on 429/5xx, per-tool timeouts, a batch deadline, and a max-turn guard. |
+| 05 | [Testing strategy](05-testing-strategy.md) | Accepted | A pytest unit suite with zero network calls, plus a 20-prompt E2E runner that reports pass/fail, latency and turns. |
 
 ## Overall flow
 
@@ -20,31 +20,33 @@ This folder records every architectural and logic decision in the Claude tool-ca
 user prompt
    │
    ▼
-run_conversation()  ── turn counter ── max_turns hit? ──► return status="max_turns"
+run_conversation()  ── turn counter ── max_turns hit? ──► status="max_turns"
    │
    ▼
-call_with_backoff(messages, tools=registry.schemas())       [04]
-   │   429/529/5xx → sleep(backoff+jitter) → retry (capped)
+call_with_backoff(client.chat.completions.create, ...)      [04]
+   │   429/5xx/connection → sleep(backoff+jitter) → retry (capped)
+   │   retries exhausted or other 4xx ──────────────────────► status="api_error"
    ▼
-response.stop_reason
-   ├─ "end_turn" / "stop_sequence" ─────────────────────────► return final text
-   ├─ "max_tokens" ──────────────────────────────────────────► return status="truncated"
-   └─ "tool_use"
+response.choices[0]
+   ├─ no tool_calls, finish_reason "length" ────────────────► status="truncated"
+   ├─ no tool_calls ────────────────────────────────────────► status="ok", final text
+   └─ tool_calls
          │
          ▼
-   execute_tool_uses(tool_use_blocks)                         [02]
-         │  for each block, concurrently:
-         │    lookup tool ── unknown? ──► error result        [03]
-         │    input is dict? ── no ──► error result           [03]
-         │    validate via Pydantic model ── fail ──► error   [01][03]
+   execute_tool_calls(tool_calls, registry)                  [02]
+         │  for each call:
+         │    lookup tool ── unknown? ──► error              [03]
+         │    parse JSON arguments ── bad? ──► error         [03]
+         │    validate via Pydantic model ── fail ──► error  [01][03]
+         │  valid calls, concurrently:
          │    run with timeout ── timeout/exception ──► error [03][04]
          ▼
-   one user message: [tool_result × N]  (same order and IDs as the tool_use blocks)
+   one role:tool message per call (same order and ids as tool_calls)
          │
          └──► append to messages, loop
 ```
 
-## Planned layout
+## Layout
 
 ```
 Latch/
@@ -52,7 +54,7 @@ Latch/
 │   ├── schema.py      # 01  function → tool schema + Pydantic model
 │   ├── registry.py    # 01  ToolRegistry, ToolSpec (incl. timeout_s)
 │   ├── executor.py    # 02  parallel execution, per-call checks
-│   ├── errors.py      # 03  ToolError, error result builders
+│   ├── errors.py      # 03  ToolError, error formatting
 │   ├── client.py      # 04  call_with_backoff, make_client
 │   ├── loop.py        # 02/03/04  run_conversation, ConversationResult
 │   ├── config.py      # 04  Settings (timeouts, retries, max_turns, model)
@@ -75,4 +77,7 @@ Latch/
    - **2. Why we chose this approach**: concrete engineering reasons
    - **3. Tradeoffs / Alternatives skipped**: what we rejected, and why
    - **4. Where it lives**: exact file paths and function names
+   - **5. Superseded design**: what an earlier version said, if anything changed
+   - **6. Step-by-Step Implementation Log**: choices made, bugs caught, shortcuts rejected
 4. Add the record to the index table above, and update the flow diagram if the runtime path changed.
+5. Add an entry to the [build log](../BUILD_LOG.md).

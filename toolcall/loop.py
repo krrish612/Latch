@@ -16,7 +16,8 @@ import groq
 
 from toolcall.client import call_with_backoff
 from toolcall.config import Settings
-from toolcall.executor import ToolOutcome, read_field, execute_tool_calls
+from toolcall.errors import ToolError
+from toolcall.executor import ToolOutcome, execute_tool_calls, parse_arguments, read_field
 from toolcall.registry import ToolRegistry
 
 log = logging.getLogger(__name__)
@@ -64,11 +65,11 @@ def _echo_arguments(raw: Any) -> str:
     """
     if isinstance(raw, dict):
         return json.dumps(raw)
-    if isinstance(raw, str):
+    if isinstance(raw, str) and raw.strip():
         try:
-            if isinstance(json.loads(raw), dict):
-                return raw
-        except ValueError:
+            parse_arguments(raw)
+            return raw
+        except ToolError:
             pass
     return "{}"
 
@@ -79,14 +80,14 @@ def _assistant_message(message: Any, tool_calls: list[Any]) -> dict[str, Any]:
         "content": read_field(message, "content"),
         "tool_calls": [
             {
-                "id": read_field(call, "id"),
+                "id": read_field(call, "id") or f"missing_id_{i}",  # same fallback as the executor
                 "type": "function",
                 "function": {
                     "name": read_field(read_field(call, "function"), "name"),
                     "arguments": _echo_arguments(read_field(read_field(call, "function"), "arguments")),
                 },
             }
-            for call in tool_calls
+            for i, call in enumerate(tool_calls)
         ],
     }
 

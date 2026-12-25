@@ -5,12 +5,14 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
-DEFAULT_MODEL = "llama-3.3-70b-versatile"
+from dotenv import load_dotenv
+
+DEFAULT_MODEL = "qwen/qwen3.8-27b"
 
 
 @dataclass(frozen=True)
 class Settings:
-    # Llama 3.3 70B supports parallel tool calls on Groq; openai/gpt-oss-* models do not.
+    # Qwen 3.8 27B supports parallel tool calls on Groq; openai/gpt-oss-* models do not.
     model: str = DEFAULT_MODEL
     max_turns: int = 8
     temperature: float = 0.0
@@ -30,5 +32,6 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> "Settings":
-        """Build settings, letting GROQ_MODEL override the default model."""
+        """Build settings, letting GROQ_MODEL (environment or `.env`) override the default model."""
+        load_dotenv()
         return cls(model=os.environ.get("GROQ_MODEL") or DEFAULT_MODEL)
