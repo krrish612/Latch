@@ -29,6 +29,12 @@ def test_plain_answer_uses_one_turn_and_no_tools():
     assert [m["role"] for m in request["messages"]] == ["system", "user"]
 
 
+@pytest.mark.parametrize("settings, sent", [({}, 512), ({"max_completion_tokens": 2048}, 2048)])
+def test_output_token_limit_is_sent_and_can_be_overridden(settings, sent):
+    _, client, _ = converse(text_response("Hello"), **settings)
+    assert client.calls[0]["max_completion_tokens"] == sent
+
+
 def test_parallel_results_are_sent_back_in_order_with_their_ids():
     result, client, _ = converse(
         tool_calls_response(

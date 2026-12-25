@@ -123,7 +123,13 @@ RUN_E2E=1 python -m tests.e2e.run_e2e
 # Windows PowerShell: $env:RUN_E2E = "1"; python -m tests.e2e.run_e2e
 ```
 
-Status: the first live run, on `qwen/qwen3.8-27b`, passed 19 of 20 prompts in 5m15s, including waits for rate limits. The cause of the one failure is not confirmed yet, and no prompt covers the execution policies. Details are in the [build log](docs/BUILD_LOG.md).
+Status: two live runs on `qwen/qwen3.8-27b` passed 19 and 17 of 20 prompts.
+
+- `error-negative-root` failed both times. The second run showed why: the model sent `16` instead of `-16`. The first run did not record arguments.
+- Two more prompts failed in the second run, because Groq rejected requests that reserved 1,024 output tokens. The default is now 512, which has not been tried live yet.
+- No prompt covers the execution policies or trace recording.
+
+If your Groq tier allows more and answers come back as `truncated`, raise the limit with `Settings(max_completion_tokens=...)`. Details are in the [build log](docs/BUILD_LOG.md).
 
 ## How it works
 
