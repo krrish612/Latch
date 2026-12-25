@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from tests.fakes import FakeClient, text_response, tool_call, tool_calls_response
 from toolcall import Settings, run_conversation
 from toolcall.tools import default_registry
@@ -66,3 +68,17 @@ def test_message_list_prompt_is_used_as_is_and_not_mutated():
     _, client, _ = converse(text_response("yo"), prompt=prompt)
     assert client.calls[0]["messages"] == prompt
     assert len(prompt) == 1
+
+
+@pytest.mark.parametrize(
+    "raw", ["{broken", "[1]", "", '{"x": NaN}', '{"x":' + "[" * 200_000],
+    ids=["broken", "list", "empty", "nan", "deep"],
+)
+def test_bad_arguments_are_reported_and_echoed_as_valid_json(raw):
+    result, client, _ = converse(
+        tool_calls_response(tool_call("c1", "square_root", raw)), text_response("Sorry")
+    )
+    assert (result.status, result.had_tool_error) == ("ok", True)
+    assistant, reply = client.calls[1]["messages"][2:]
+    assert assistant["tool_calls"][0]["function"]["arguments"] == "{}"
+    assert "error" in json.loads(reply["content"])

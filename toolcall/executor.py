@@ -62,6 +62,8 @@ def parse_arguments(raw: Any) -> dict[str, Any]:
         raise ToolError(f"Arguments are not valid JSON ({exc.msg} at position {exc.pos}).") from exc
     except ValueError as exc:
         raise ToolError(f"Arguments are not valid JSON ({exc}).") from exc
+    except RecursionError as exc:
+        raise ToolError("Arguments are nested too deeply.") from exc
     if not isinstance(parsed, dict):
         raise ToolError(f"Arguments must be a JSON object, got {type(parsed).__name__}.")
     return parsed

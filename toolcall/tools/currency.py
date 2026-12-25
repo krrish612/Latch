@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Annotated
 
 from pydantic import Field
@@ -52,9 +52,14 @@ def convert_currency(
     # str() gives the shortest repr of the float, so 0.1 becomes Decimal("0.1") exactly.
     value = Decimal(str(amount))
     rate = dst_rate / src_rate
-    converted = (value * rate).quantize(_CENTS, rounding=ROUND_HALF_UP)
+    try:
+        # Multiply before dividing: a pre-rounded rate would push exact half-cents down.
+        converted = (value * dst_rate / src_rate).quantize(_CENTS, rounding=ROUND_HALF_UP)
+        rounded_amount = value.quantize(_CENTS, rounding=ROUND_HALF_UP)
+    except InvalidOperation as exc:
+        raise ToolError("Amount is too large to convert.") from exc
     return {
-        "amount": str(value.quantize(_CENTS, rounding=ROUND_HALF_UP)),
+        "amount": str(rounded_amount),
         "from_currency": src,
         "to_currency": dst,
         "rate": str(rate.quantize(_RATE_PLACES, rounding=ROUND_HALF_UP)),

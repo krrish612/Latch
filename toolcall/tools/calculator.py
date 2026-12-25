@@ -46,6 +46,8 @@ def _safe_pow(base: float, exp: float) -> float:
         result = base**exp
     except OverflowError as exc:
         raise ToolError("Result is too large.") from exc
+    except ZeroDivisionError as exc:  # 0 ** -1
+        raise ToolError("Division by zero.") from exc
     if isinstance(result, complex):
         raise ToolError("Result is a complex number, which is not supported.")
     return result
@@ -57,7 +59,7 @@ def _eval_node(node: ast.AST) -> float:
     if isinstance(node, ast.Constant):
         if isinstance(node.value, bool) or not isinstance(node.value, (int, float)):
             raise ToolError(f"Unsupported literal: {node.value!r}. Only numbers are allowed.")
-        return node.value
+        return _check_magnitude(node.value)  # a literal such as 1e999 is already inf
     if isinstance(node, ast.UnaryOp) and type(node.op) in _UNARY_OPS:
         return _check_magnitude(_UNARY_OPS[type(node.op)](_eval_node(node.operand)))
     if isinstance(node, ast.BinOp):

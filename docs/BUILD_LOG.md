@@ -40,4 +40,12 @@ A commit cannot contain its own hash, so each entry's hash is filled in by the n
 - **What we did NOT do:** fix queued calls using up their timeout, which needs more than 8 calls in one turn and a larger change. Timeouts are tested in loop 4.
 - **Evidence:** red: 1 failed, 7 passed. Green: 8 passed. Full suite: 17 passed.
 - **Decision record:** [02](decisions/02-parallel-execution.md)
+- Commit: `348f688`
+
+## Loop 3: error handling and tools
+
+- **What we did:** added `tests/unit/test_calculator.py`, `test_tools.py` and `test_errors.py`, and extended `test_loop.py`. Fixed defects 2 to 5 in `parse_arguments` (`executor.py`), `_echo_arguments` (`loop.py`), `_eval_node` and `_safe_pow` (`tools/calculator.py`), and `convert_currency` (`tools/currency.py`).
+- **What we did NOT do:** hide the text of unexpected exceptions from the model. The first 200 characters still reach it, which helps it recover. The risk is noted in record 03.
+- **Evidence:** red: 9 failed, 85 passed. Green: 94 passed. Full suite: 106 passed.
+- **Decision record:** [03](decisions/03-error-handling.md)
 - Commit: _pending_
