@@ -110,3 +110,11 @@ Each entry names its commit by title.
 - **Evidence:** red: 3 of the 4 new tests failed before the code existed. The fourth guards that a passed case prints no details, and passed from the start. Green: 196 passed with the network blocked.
 - **Decision record:** [05](decisions/05-testing-strategy.md)
 - Commit: "test(e2e): show tool arguments and retry waits for failed cases"
+
+## Iteration 10: trace and replay
+
+- **What we did:** added `toolcall/trace.py`. `record_conversation()` returns a trace next to the normal result, `save_trace()` and `load_trace()` handle the JSON file, and `replay()` runs a trace offline and reports drift. The loop and the executor did not change.
+- **What we did NOT do:** record a live Groq conversation, add a dependency, or connect tracing to the E2E runner. Adapters for other providers are left for a separate change.
+- **Evidence:** red: `tests/unit/test_trace.py` failed on the missing module. Green: 223 passed with the network blocked, 27 of them new. Of 11 deliberate faults in a scratch copy, 3 survived at first. The tests were tightened until all 11 were caught.
+- **Decision record:** [07](decisions/07-trace-and-replay.md)
+- Commit: "feat(trace): record conversations and replay them offline"

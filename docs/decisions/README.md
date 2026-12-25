@@ -14,6 +14,7 @@ This folder records every architectural and logic decision in Latch, a Groq tool
 | 04 | [Retries and timeouts](04-retries-and-timeouts.md) | Accepted | Exponential backoff with jitter on 429/5xx, per-tool timeouts, a batch deadline, and a max-turn guard. |
 | 05 | [Testing strategy](05-testing-strategy.md) | Accepted | A pytest unit suite with zero network calls, plus a 20-prompt E2E runner that reports pass/fail, latency and turns. |
 | 06 | [Execution policies](06-execution-policies.md) | Accepted | Opt-in per-tool rules: run alone, run in a group's order, reuse results, cap calls, require approval. |
+| 07 | [Trace and replay](07-trace-and-replay.md) | Accepted | Opt-in JSON recording of a conversation, and an offline replay that reports what changed. |
 
 ## Overall flow
 
@@ -51,6 +52,13 @@ response.choices[0]
          └──► append to messages, loop
 ```
 
+Recording and replay wrap this flow without changing it [07]:
+
+```
+record_conversation() ── run_conversation() with the real client ──► result + Trace ──► save_trace()
+load_trace() ──► replay() ── run_conversation() with recorded responses ──► ReplayReport (drift, skipped)
+```
+
 ## Layout
 
 ```
@@ -62,6 +70,7 @@ Latch/
 │   ├── errors.py      # 03  ToolError, error formatting
 │   ├── client.py      # 04  call_with_backoff, make_client
 │   ├── loop.py        # 02/03/04/06  run_conversation, ConversationResult
+│   ├── trace.py       # 07  record_conversation, save_trace, load_trace, replay
 │   ├── config.py      # 04  Settings (timeouts, retries, max_turns, model)
 │   └── tools/         # weather, calculator, currency, stocks, math_tools
 ├── tests/
