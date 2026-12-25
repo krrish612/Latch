@@ -23,11 +23,7 @@ cp .env.example .env           # then put your GROQ_API_KEY in .env
 
 `.env` is ignored by git. Never commit it.
 
-> **Set `GROQ_MODEL` too, unless you have a Groq enterprise contract.** The default, `llama-3.3-70b-versatile`, was [shut down for free and developer accounts](https://console.groq.com/docs/deprecations) on 2026-08-16. As of December 2026, Groq lists `qwen/qwen3.8-27b` as [supporting parallel tool use](https://console.groq.com/docs/tool-use):
->
-> ```
-> GROQ_MODEL=qwen/qwen3.8-27b
-> ```
+The default model is `qwen/qwen3.8-27b`, which [supports parallel tool calls](https://console.groq.com/docs/tool-use). It is a [Groq preview model](https://console.groq.com/docs/models), so Groq may withdraw it at short notice. To use another model, set `GROQ_MODEL` in `.env`.
 
 ```python
 from toolcall import Settings, run_conversation

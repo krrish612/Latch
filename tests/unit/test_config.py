@@ -3,7 +3,6 @@
 import pytest
 
 from toolcall import Settings
-from toolcall.config import DEFAULT_MODEL
 
 
 @pytest.fixture
@@ -18,7 +17,7 @@ def dotenv_file(monkeypatch, tmp_path):
 
 
 def test_default_model_without_an_override(dotenv_file):
-    assert Settings.from_env().model == DEFAULT_MODEL
+    assert Settings.from_env().model == "qwen/qwen3.8-27b"
 
 
 def test_groq_model_from_the_environment(dotenv_file, monkeypatch):

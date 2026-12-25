@@ -43,7 +43,7 @@ Three separate guards, one per layer:
 
 **Known costs:**
 - **Timeouts are cooperative.** A timed-out thread keeps running in the background until its function returns. We shut the executor down with `wait=False, cancel_futures=True` so the turn moves on, but a truly hung tool still holds a thread. Real I/O tools **must** set their own socket or HTTP timeouts, below `timeout_s`. If a tool ever needs to be truly killable, move it to a subprocess.
-- **The default model has limited availability.** `DEFAULT_MODEL` is `llama-3.3-70b-versatile`. [Groq shut it down](https://console.groq.com/docs/deprecations) for free and developer accounts on 2026-08-16; only enterprise contracts keep it. Other accounts must set `GROQ_MODEL` ([02](02-parallel-execution.md) lists which models support parallel calls). Changing the default is an open decision.
+- **The default model is a preview model.** `DEFAULT_MODEL` is `qwen/qwen3.8-27b`. Groq says [preview models](https://console.groq.com/docs/models) are for evaluation and may be withdrawn at short notice. It was chosen because, in Groq's tables on 2026-12-25, it was the model open to all accounts that supports parallel tool calls ([02](02-parallel-execution.md)). `GROQ_MODEL` overrides it.
 - `max_turns=8` is a guess. The E2E chained-call prompts should need at most 3–4 turns, so 8 leaves headroom. Tune it from the E2E turn-count data.
 - Jitter makes retry timing non-deterministic, so tests inject the RNG and sleep function.
 
@@ -62,12 +62,13 @@ Three separate guards, one per layer:
 
 ## 5. Superseded design
 
-This record was first written for the Anthropic Messages API, before any code existed. The project moved to Groq before implementation, so the left column was never built.
+This record was first written for the Anthropic Messages API, before any code existed. The project moved to Groq before implementation, so the left column was never built. The default model is the exception: it was in the code and was replaced later.
 
 | Original (**Superseded**) | Current (**Accepted**) |
 |---|---|
 | Retry `529 overloaded_error` | Retry any `5xx`, and `400` with code `tool_use_failed` |
 | `Anthropic(max_retries=0)`, key in `ANTHROPIC_API_KEY` | `groq.Groq(max_retries=0)`, key in `GROQ_API_KEY` |
+| Default model `llama-3.3-70b-versatile` | Default model `qwen/qwen3.8-27b`. Groq [shut the old one down](https://console.groq.com/docs/deprecations) for free and developer accounts on 2026-08-16 |
 
 ## 6. Step-by-Step Implementation Log
 
@@ -77,3 +78,4 @@ This record was first written for the Anthropic Messages API, before any code ex
 4. **Choice:** inject `sleep` and `rng`, so retry tests take no real time and check exact delays.
 5. **Choice:** the hung-tool tests wait on an event that is released when the test ends, so no thread is left running.
 6. **Shortcut rejected:** changing the default model here. Groq has retired it for most accounts, but the replacement is the project owner's choice.
+7. **Later change:** the owner approved a new default, `qwen/qwen3.8-27b`. The test was changed first and failed on the old model.

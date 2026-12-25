@@ -7,12 +7,12 @@ from dataclasses import dataclass
 
 from dotenv import load_dotenv
 
-DEFAULT_MODEL = "llama-3.3-70b-versatile"
+DEFAULT_MODEL = "qwen/qwen3.8-27b"
 
 
 @dataclass(frozen=True)
 class Settings:
-    # Llama 3.3 70B supports parallel tool calls on Groq; openai/gpt-oss-* models do not.
+    # Qwen 3.8 27B supports parallel tool calls on Groq; openai/gpt-oss-* models do not.
     model: str = DEFAULT_MODEL
     max_turns: int = 8
     temperature: float = 0.0

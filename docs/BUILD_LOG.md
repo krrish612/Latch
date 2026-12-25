@@ -6,7 +6,7 @@ What was done in each step, what was skipped, and the evidence. The reasoning be
 
 **Audit method.** The `Claude-BugHunter` plugin is installed but could not be loaded as a skill in this session. Three of its checklists (`hunt-exceptional-conditions`, `hunt-race-condition`, `hunt-source-leak`) were read from disk and applied by hand. They target web applications, so only the general ideas applied: malformed input, oversized values, concurrency windows and leaked secrets.
 
-A commit cannot contain its own hash, so each entry's hash is filled in by the next commit.
+Each entry names its commit by title.
 
 ## Iteration 0: baseline, branch and audit
 
@@ -24,7 +24,7 @@ A commit cannot contain its own hash, so each entry's hash is filled in by the n
 - **What we did NOT do:** change any code in this iteration. Three risks are documented and not fixed: timed-out threads keep running, queued calls use up their timeout while waiting ([02](decisions/02-parallel-execution.md)), and the default model is no longer available to most Groq accounts ([04](decisions/04-retries-and-timeouts.md)).
 - **Evidence:** `git status` clean on `main` at `e2babb1`; repo email is GitHub's no-reply address; `pytest` reported "no tests ran".
 - **Decision record:** [index](decisions/README.md)
-- Commit: `9dbe2bb`
+- Commit: "docs: start build log with baseline audit"
 
 ## Loop 1: schema generation
 
@@ -32,7 +32,7 @@ A commit cannot contain its own hash, so each entry's hash is filled in by the n
 - **What we did NOT do:** change `schema.py` or `registry.py`, because no bug was found. Nested Pydantic models as parameters are not tested, because no tool uses them.
 - **Evidence:** 9 passed on the first run. Against a deliberately broken copy, 2 of the 9 failed.
 - **Decision record:** [01](decisions/01-schema-generation.md)
-- Commit: `59eeba0`
+- Commit: "test(schema): add unit tests and log 01-schema-generation"
 
 ## Loop 2: parallel execution
 
@@ -40,7 +40,7 @@ A commit cannot contain its own hash, so each entry's hash is filled in by the n
 - **What we did NOT do:** fix queued calls using up their timeout, which needs more than 8 calls in one turn and a larger change. Timeouts are tested in loop 4.
 - **Evidence:** red: 1 failed, 7 passed. Green: 8 passed. Full suite: 17 passed.
 - **Decision record:** [02](decisions/02-parallel-execution.md)
-- Commit: `348f688`
+- Commit: "test(executor): cover parallel calls and fix mismatched ids for calls without one"
 
 ## Loop 3: error handling and tools
 
@@ -48,7 +48,7 @@ A commit cannot contain its own hash, so each entry's hash is filled in by the n
 - **What we did NOT do:** hide the text of unexpected exceptions from the model. The first 200 characters still reach it, which helps it recover. The risk is noted in record 03.
 - **Evidence:** red: 9 failed, 85 passed. Green: 94 passed. Full suite: 106 passed.
 - **Decision record:** [03](decisions/03-error-handling.md)
-- Commit: `8408be9`
+- Commit: "fix(tools): keep bad arguments, calculator and currency failures as tool errors"
 
 ## Loop 4: retries and timeouts
 
@@ -56,7 +56,7 @@ A commit cannot contain its own hash, so each entry's hash is filled in by the n
 - **What we did NOT do:** change `DEFAULT_MODEL`, although Groq shut it down for free and developer accounts on 2026-08-16. That is the owner's decision. Timed-out threads still run until their function returns, because Python cannot stop them safely.
 - **Evidence:** red: 1 failed, 45 passed. Green: 46 passed. Full suite: 142 passed. Against a deliberately broken copy, 5 retry and timeout tests failed.
 - **Decision record:** [04](decisions/04-retries-and-timeouts.md)
-- Commit: `d5eba7b`
+- Commit: "fix(config): read GROQ_MODEL from .env and test retries, timeouts and turn limit"
 
 ## Loop 5: testing strategy and E2E runner
 
@@ -64,7 +64,7 @@ A commit cannot contain its own hash, so each entry's hash is filled in by the n
 - **What we did NOT do:** run the prompts against Groq, because live calls need approval. Dropped `--repeat N` and the JSON report from the original plan as unnecessary for now.
 - **Evidence:** red: `test_e2e_runner.py` failed on the missing `tests.e2e` module. Green: 15 passed. Full suite: 157 passed. Without `RUN_E2E=1` the runner exits with code 2 and makes no calls. With the network blocker removed in a copy, its test failed.
 - **Decision record:** [05](decisions/05-testing-strategy.md)
-- Commit: `f0cf580`
+- Commit: "test(e2e): add gated 20-prompt runner and network block test"
 
 ## Iteration 6: repo essentials and final check
 
@@ -72,4 +72,12 @@ A commit cannot contain its own hash, so each entry's hash is filled in by the n
 - **What we did NOT do:** change `DEFAULT_MODEL`, run live Groq calls, push, or open a pull request. All four need the owner's approval.
 - **Evidence:** full suite: 157 passed with the network blocked. Every file and function named in the records' "Where it lives" tables was checked against the code by a script. The secret and personal data scan was clean on every commit before this one; this one is scanned when it is committed.
 - **Decision record:** [index](decisions/README.md)
-- Commit: the commit that adds this entry
+- Commit: "docs: add README and MIT license, sync docs with the Groq code"
+
+## Iteration 7: default model
+
+- **What we did:** changed `DEFAULT_MODEL` in `toolcall/config.py` from `llama-3.3-70b-versatile` to `qwen/qwen3.8-27b`, with the owner's approval. Groq shut the old model down for free and developer accounts on 2026-08-16. Updated `.env.example`, `README.md` and record 04.
+- **What we did NOT do:** call the new model, because live calls are not approved yet. Its status and parallel tool support come from Groq's documentation on 2026-12-25. No reasoning options were added to the request: Groq documents that this model returns no reasoning tokens by default.
+- **Evidence:** red: `test_default_model_without_an_override` failed on the old model. Green: 157 passed.
+- **Decision record:** [04](decisions/04-retries-and-timeouts.md)
+- Commit: "fix(config): switch default model to qwen/qwen3.8-27b"
