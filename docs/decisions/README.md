@@ -1,10 +1,8 @@
 # Decision Records
 
-This folder records every architectural and logic decision in the Claude tool-calling layer: what was decided, why, what we rejected, and where the code lives.
+This folder records every architectural and logic decision in Latch, a Groq tool-calling layer: what was decided, why, what we rejected, and where the code lives.
 
-> **Status of the codebase:** no implementation exists yet. Every record below is **Proposed**. The "Where it lives" paths are the *planned* layout. When code lands, update the paths to match reality and change the status to **Accepted**.
-
-> **Implementation check in progress.** Each record is being tested against the Groq code and marked Accepted in turn. Progress is in the [build log](../BUILD_LOG.md).
+> **Status of the codebase:** every record below is implemented and **Accepted**. The first drafts targeted the Anthropic API; that design is **Superseded**, and section 5 of each record says what changed. The [build log](../BUILD_LOG.md) has the evidence for each step.
 
 ## Index
 
@@ -22,31 +20,33 @@ This folder records every architectural and logic decision in the Claude tool-ca
 user prompt
    │
    ▼
-run_conversation()  ── turn counter ── max_turns hit? ──► return status="max_turns"
+run_conversation()  ── turn counter ── max_turns hit? ──► status="max_turns"
    │
    ▼
-call_with_backoff(messages, tools=registry.schemas())       [04]
-   │   429/529/5xx → sleep(backoff+jitter) → retry (capped)
+call_with_backoff(client.chat.completions.create, ...)      [04]
+   │   429/5xx/connection → sleep(backoff+jitter) → retry (capped)
+   │   retries exhausted or other 4xx ──────────────────────► status="api_error"
    ▼
-response.stop_reason
-   ├─ "end_turn" / "stop_sequence" ─────────────────────────► return final text
-   ├─ "max_tokens" ──────────────────────────────────────────► return status="truncated"
-   └─ "tool_use"
+response.choices[0]
+   ├─ no tool_calls, finish_reason "length" ────────────────► status="truncated"
+   ├─ no tool_calls ────────────────────────────────────────► status="ok", final text
+   └─ tool_calls
          │
          ▼
-   execute_tool_uses(tool_use_blocks)                         [02]
-         │  for each block, concurrently:
-         │    lookup tool ── unknown? ──► error result        [03]
-         │    input is dict? ── no ──► error result           [03]
-         │    validate via Pydantic model ── fail ──► error   [01][03]
+   execute_tool_calls(tool_calls, registry)                  [02]
+         │  for each call:
+         │    lookup tool ── unknown? ──► error              [03]
+         │    parse JSON arguments ── bad? ──► error         [03]
+         │    validate via Pydantic model ── fail ──► error  [01][03]
+         │  valid calls, concurrently:
          │    run with timeout ── timeout/exception ──► error [03][04]
          ▼
-   one user message: [tool_result × N]  (same order and IDs as the tool_use blocks)
+   one role:tool message per call (same order and ids as tool_calls)
          │
          └──► append to messages, loop
 ```
 
-## Planned layout
+## Layout
 
 ```
 Latch/
@@ -54,7 +54,7 @@ Latch/
 │   ├── schema.py      # 01  function → tool schema + Pydantic model
 │   ├── registry.py    # 01  ToolRegistry, ToolSpec (incl. timeout_s)
 │   ├── executor.py    # 02  parallel execution, per-call checks
-│   ├── errors.py      # 03  ToolError, error result builders
+│   ├── errors.py      # 03  ToolError, error formatting
 │   ├── client.py      # 04  call_with_backoff, make_client
 │   ├── loop.py        # 02/03/04  run_conversation, ConversationResult
 │   ├── config.py      # 04  Settings (timeouts, retries, max_turns, model)
@@ -77,4 +77,7 @@ Latch/
    - **2. Why we chose this approach**: concrete engineering reasons
    - **3. Tradeoffs / Alternatives skipped**: what we rejected, and why
    - **4. Where it lives**: exact file paths and function names
+   - **5. Superseded design**: what an earlier version said, if anything changed
+   - **6. Step-by-Step Implementation Log**: choices made, bugs caught, shortcuts rejected
 4. Add the record to the index table above, and update the flow diagram if the runtime path changed.
+5. Add an entry to the [build log](../BUILD_LOG.md).

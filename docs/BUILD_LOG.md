@@ -64,4 +64,12 @@ A commit cannot contain its own hash, so each entry's hash is filled in by the n
 - **What we did NOT do:** run the prompts against Groq, because live calls need approval. Dropped `--repeat N` and the JSON report from the original plan as unnecessary for now.
 - **Evidence:** red: `test_e2e_runner.py` failed on the missing `tests.e2e` module. Green: 15 passed. Full suite: 157 passed. Without `RUN_E2E=1` the runner exits with code 2 and makes no calls. With the network blocker removed in a copy, its test failed.
 - **Decision record:** [05](decisions/05-testing-strategy.md)
-- Commit: _pending_
+- Commit: `f0cf580`
+
+## Iteration 6: repo essentials and final check
+
+- **What we did:** added the root `README.md` and `LICENSE` (MIT). Updated `CLAUDE.md` for Groq, kept its decision-record rule, and added a rule to update this log. Rewrote the flow diagram and layout in `decisions/README.md` to match the code.
+- **What we did NOT do:** change `DEFAULT_MODEL`, run live Groq calls, push, or open a pull request. All four need the owner's approval.
+- **Evidence:** full suite: 157 passed with the network blocked. Every file and function named in the records' "Where it lives" tables was checked against the code by a script. The secret and personal data scan was clean on every commit before this one; this one is scanned when it is committed.
+- **Decision record:** [index](decisions/README.md)
+- Commit: the commit that adds this entry
