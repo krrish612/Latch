@@ -86,6 +86,28 @@ result = run_conversation(
 
 Without an `approval_handler`, a tool that needs approval never runs. The details and limits are in [record 06](docs/decisions/06-execution-policies.md).
 
+## Traces and replay
+
+`record_conversation()` takes the same arguments as `run_conversation()` and also returns a trace. `replay()` feeds the recorded model responses through your current tools, without calling Groq, and lists what changed:
+
+```python
+from toolcall.trace import load_trace, record_conversation, replay, save_trace
+
+result, trace = record_conversation(
+    "What's the weather in Paris?",
+    client=make_client(settings), registry=registry, settings=settings,
+)
+save_trace(trace, "trace.json")
+
+report = replay(load_trace("trace.json"), registry)
+print(report.ok, report.drift, report.skipped)
+```
+
+- **Replay runs your tools for real**, except those with `requires_approval`. Name any other tool that has side effects or uses the network in `skip_tools=[...]`.
+- **A trace is as private as the conversation.** It contains the prompt, arguments and tool output in plain text. Only the Groq API key is removed.
+
+The details are in [record 07](docs/decisions/07-trace-and-replay.md).
+
 ## Tests
 
 ```bash
@@ -114,6 +136,7 @@ Status: the first live run, on `qwen/qwen3.8-27b`, passed 19 of 20 prompts in 5m
 | `toolcall/errors.py` | `ToolError` and model-facing error messages |
 | `toolcall/client.py` | Groq client and retries |
 | `toolcall/loop.py` | The conversation loop |
+| `toolcall/trace.py` | Recording a conversation to JSON and replaying it offline |
 | `toolcall/config.py` | Defaults: model, timeouts, retries, turn limit |
 | `toolcall/tools/` | Five sample tools |
 
