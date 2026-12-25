@@ -6,8 +6,8 @@
 
 An assistant message can contain **several** entries in `tool_calls`. That happens with "weather in Paris and Tokyo", for example. `execute_tool_calls(tool_calls, registry)`:
 
-1. Looks up and validates each call on the calling thread, then submits the valid ones to a `ThreadPoolExecutor` (at most `Settings.max_workers` threads, default 8).
-2. Waits on each future with its tool's timeout, all bounded by an overall batch deadline (see [04](04-retries-and-timeouts.md)).
+1. Looks up and validates each call on the calling thread, then submits the valid ones to a `ThreadPoolExecutor` (at most `Settings.max_workers` threads, default 8). Tools are parallel by default. A tool can opt into stricter scheduling, such as running alone; see [06](06-execution-policies.md).
+2. Waits for whichever call finishes first, and enforces each tool's timeout and an overall batch deadline (see [04](04-retries-and-timeouts.md)).
 3. Turns every outcome, success or failure, into a `ToolOutcome`, whose `to_message()` gives:
 
 ```python
@@ -36,19 +36,20 @@ The assistant message is rebuilt before the tool messages go in: same content, i
 | `parallel_tool_calls=False` | Gives up the latency win. The loop always sends `True`; whether it has an effect depends on the model. |
 
 **Known costs:**
-- **Threads can't be killed.** `future.result(timeout=...)` stops *waiting*, but the worker keeps running until the function returns. We use `executor.shutdown(wait=False, cancel_futures=True)` so a hung tool doesn't block the turn. Tools that do I/O must still pass their own socket timeouts. This is documented in [04](04-retries-and-timeouts.md).
+- **Threads can't be killed.** A timeout stops *waiting*, but the worker keeps running until the function returns. We use `pool.shutdown(wait=False, cancel_futures=True)` so a hung tool doesn't block the turn. Tools that do I/O must still pass their own socket timeouts. This is documented in [04](04-retries-and-timeouts.md).
 - **Parallel calls depend on the model.** In [Groq's support table](https://console.groq.com/docs/tool-use) (checked 2026-12-25), `llama-3.3-70b-versatile` and `qwen/qwen3.8-27b` support parallel tool use, and the `openai/gpt-oss-*` models do not.
 - **Timeouts count queueing.** A tool's clock starts when it is submitted. With more than `max_workers` calls in one turn, a queued call can time out before it starts.
 - **A hung tool delays process exit.** Python joins pool threads at interpreter shutdown.
-- Tools must be thread-safe. The mock tools are pure functions. Any shared state (caches, clients) needs a lock or has to be thread-safe by construction.
+- Tools must be thread-safe. The mock tools are pure functions. Any shared state (caches, clients) needs a lock or has to be thread-safe by construction. A tool that cannot be made safe can use `concurrency="exclusive"` or a `sync_group` ([06](06-execution-policies.md)).
 
 ## 4. Where it lives
 
 | Item | Location |
 |---|---|
-| Batch executor | `toolcall/executor.py` → `execute_tool_calls(tool_calls, registry, *, default_timeout_s, batch_deadline_s, max_workers) -> list[ToolOutcome]` |
+| Batch executor | `toolcall/executor.py` → `execute_tool_calls(tool_calls, registry, *, default_timeout_s, batch_deadline_s, max_workers, state, approval_handler) -> list[ToolOutcome]` |
+| Scheduling | `toolcall/executor.py` → `_start_ready(waiting, state, pool)`, `_Job.conflicts_with(other)` |
 | Lookup and validation | `toolcall/executor.py` → `_prepare(call, registry)` |
-| Worker wrapper | `toolcall/executor.py` → `_run(spec, kwargs)` |
+| Worker wrapper | `toolcall/executor.py` → `_run(job, state)` |
 | Message assembly | `toolcall/loop.py` → `run_conversation()`, `_assistant_message()`, `_echo_arguments()` |
 | Tests | `tests/unit/test_executor.py`, `tests/unit/test_loop.py` |
 
@@ -71,3 +72,4 @@ This record was first written for the Anthropic Messages API, before any code ex
 4. **Choice:** prove that calls overlap with a three-party `threading.Barrier`. A sequential executor can never pass it, whatever the machine's speed.
 5. **Shortcut rejected:** comparing total run time with the sum of the delays. That is flaky on a busy machine.
 6. **Left as is:** queueing counts towards a tool's timeout. It needs more than 8 calls in one turn, and a fix would change how the executor tracks time. Listed under known costs.
+7. **Extended by [06](06-execution-policies.md):** the submit-all-then-wait-in-order loop became a small scheduler. The default is still parallel. The new loop also fixed a gap: a call that overran its own timeout used to count as a success if an earlier call was slower.

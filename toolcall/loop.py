@@ -17,7 +17,14 @@ import groq
 from toolcall.client import call_with_backoff
 from toolcall.config import Settings
 from toolcall.errors import ToolError
-from toolcall.executor import ToolOutcome, execute_tool_calls, parse_arguments, read_field
+from toolcall.executor import (
+    ApprovalHandler,
+    RunState,
+    ToolOutcome,
+    execute_tool_calls,
+    parse_arguments,
+    read_field,
+)
 from toolcall.registry import ToolRegistry
 
 log = logging.getLogger(__name__)
@@ -101,10 +108,12 @@ def run_conversation(
     system_prompt: str | None = DEFAULT_SYSTEM_PROMPT,
     sleep: Callable[[float], None] = time.sleep,
     rng: Callable[[], float] = random.random,
+    approval_handler: ApprovalHandler | None = None,
 ) -> ConversationResult:
     """Run the tool loop until the model answers, or a guard stops it.
 
     Never raises for model or API behaviour. The outcome is in `ConversationResult.status`.
+    `approval_handler(name, args)` must return True for a `requires_approval` tool to run.
     """
     s = settings or Settings()
     if isinstance(prompt, str):
@@ -117,6 +126,7 @@ def run_conversation(
 
     tools = registry.schemas()
     tool_turns: list[list[ToolOutcome]] = []
+    state = RunState()
 
     for turn in range(1, s.max_turns + 1):
         try:
@@ -154,6 +164,8 @@ def run_conversation(
                 default_timeout_s=s.tool_timeout_s,
                 batch_deadline_s=s.batch_deadline_s,
                 max_workers=s.max_workers,
+                state=state,
+                approval_handler=approval_handler,
             )
             tool_turns.append(outcomes)
             messages.extend(o.to_message() for o in outcomes)

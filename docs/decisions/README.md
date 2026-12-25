@@ -13,6 +13,7 @@ This folder records every architectural and logic decision in Latch, a Groq tool
 | 03 | [Error handling](03-error-handling.md) | Accepted | Every tool-level failure becomes a `role: tool` message containing `{"error": ...}`. The loop never raises because of model output. |
 | 04 | [Retries and timeouts](04-retries-and-timeouts.md) | Accepted | Exponential backoff with jitter on 429/5xx, per-tool timeouts, a batch deadline, and a max-turn guard. |
 | 05 | [Testing strategy](05-testing-strategy.md) | Accepted | A pytest unit suite with zero network calls, plus a 20-prompt E2E runner that reports pass/fail, latency and turns. |
+| 06 | [Execution policies](06-execution-policies.md) | Accepted | Opt-in per-tool rules: run alone, run in a group's order, reuse results, cap calls, require approval. |
 
 ## Overall flow
 
@@ -38,8 +39,12 @@ response.choices[0]
          │    lookup tool ── unknown? ──► error              [03]
          │    parse JSON arguments ── bad? ──► error         [03]
          │    validate via Pydantic model ── fail ──► error  [01][03]
-         │  valid calls, concurrently:
+         │    requires_approval ── not approved? ──► error   [06]
+         │  valid calls, concurrently unless a policy makes one wait: [06]
+         │    cached result? ──► reuse it, do not run        [06]
+         │    max_calls reached? ──► error                   [06]
          │    run with timeout ── timeout/exception ──► error [03][04]
+         │    still waiting at the batch deadline ──► error  [06]
          ▼
    one role:tool message per call (same order and ids as tool_calls)
          │
@@ -52,11 +57,11 @@ response.choices[0]
 Latch/
 ├── toolcall/
 │   ├── schema.py      # 01  function → tool schema + Pydantic model
-│   ├── registry.py    # 01  ToolRegistry, ToolSpec (incl. timeout_s)
-│   ├── executor.py    # 02  parallel execution, per-call checks
+│   ├── registry.py    # 01  ToolRegistry, ToolSpec (incl. timeout_s, policies)
+│   ├── executor.py    # 02/06  scheduling, per-call checks, RunState
 │   ├── errors.py      # 03  ToolError, error formatting
 │   ├── client.py      # 04  call_with_backoff, make_client
-│   ├── loop.py        # 02/03/04  run_conversation, ConversationResult
+│   ├── loop.py        # 02/03/04/06  run_conversation, ConversationResult
 │   ├── config.py      # 04  Settings (timeouts, retries, max_turns, model)
 │   └── tools/         # weather, calculator, currency, stocks, math_tools
 ├── tests/

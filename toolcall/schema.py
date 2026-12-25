@@ -9,9 +9,11 @@ import inspect
 import re
 import typing
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, create_model
+
+Concurrency = Literal["parallel", "exclusive"]
 
 _ARGS_HEADERS = {"args", "arguments", "parameters", "params"}
 _OTHER_HEADERS = {"returns", "return", "raises", "yields", "examples", "example", "notes", "note"}
@@ -28,6 +30,12 @@ class ToolSpec:
     args_model: type[BaseModel]
     parameters: dict[str, Any]
     timeout_s: float | None = None
+    # Execution policies (docs/decisions/06). Never sent to the model.
+    concurrency: Concurrency = "parallel"
+    sync_group: str | None = None
+    cache: bool = False
+    max_calls: int | None = None
+    requires_approval: bool = False
 
     def to_groq(self) -> dict[str, Any]:
         """Tool definition in the Groq/OpenAI `tools=[...]` format."""
@@ -107,13 +115,23 @@ def function_to_tool(
     *,
     name: str | None = None,
     timeout_s: float | None = None,
+    concurrency: Concurrency = "parallel",
+    sync_group: str | None = None,
+    cache: bool = False,
+    max_calls: int | None = None,
+    requires_approval: bool = False,
 ) -> ToolSpec:
     """Build a ToolSpec from a typed, documented function.
 
     Raises TypeError at registration time (not at call time) when the function cannot be
-    described: missing annotations, *args/**kwargs, or no description.
+    described: missing annotations, *args/**kwargs, or no description. Raises ValueError for an
+    invalid policy, so that a typo cannot silently fall back to parallel execution.
     """
     tool_name = name or fn.__name__
+    if concurrency not in typing.get_args(Concurrency):
+        raise ValueError(f"Tool '{tool_name}': concurrency must be 'parallel' or 'exclusive'.")
+    if max_calls is not None and max_calls < 1:
+        raise ValueError(f"Tool '{tool_name}': max_calls must be at least 1.")
     description, param_docs = _parse_docstring(fn.__doc__)
     if not description:
         raise TypeError(f"Tool '{tool_name}' needs a docstring summary to use as its description.")
@@ -130,7 +148,8 @@ def function_to_tool(
 
     model = create_model(
         f"{tool_name}_args",
-        __config__=ConfigDict(extra="forbid"),
+        # "constants" keeps Infinity and null apart in the cache key (decision 06).
+        __config__=ConfigDict(extra="forbid", ser_json_inf_nan="constants"),
         **fields,
     )
     parameters = _clean_schema(model.model_json_schema())
@@ -144,4 +163,9 @@ def function_to_tool(
         args_model=model,
         parameters=parameters,
         timeout_s=timeout_s,
+        concurrency=concurrency,
+        sync_group=sync_group,
+        cache=cache,
+        max_calls=max_calls,
+        requires_approval=requires_approval,
     )
