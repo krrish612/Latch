@@ -90,3 +90,23 @@ Each entry names its commit by title.
 - **Evidence:** red: 5 registration tests, then 5 scheduling tests, then 15 cache, limit and approval tests failed before their code existed. The timeout test failed on the old executor. The two cache key edge cases were written together with their fix and proved by removing it. Eight deliberate faults in a scratch copy were all caught. Green: 192 passed with the network blocked.
 - **Decision records:** [06](decisions/06-execution-policies.md) (new), [02](decisions/02-parallel-execution.md), [04](decisions/04-retries-and-timeouts.md)
 - Commit: "feat(executor): add per-tool execution policies"
+
+## Iteration 9: first live run and failure details
+
+- **Live result:** the owner approved one run of the 20 prompts against `qwen/qwen3.8-27b`, on `main` at `70b41fa`. It took 5m15s and **19 of 20 passed**.
+
+  | Category | Passed |
+  |---|---|
+  | single | 4 of 4 |
+  | parallel | 4 of 4 |
+  | error | 4 of 5 |
+  | chained | 4 of 4 |
+  | no-tool | 3 of 3 |
+
+- **The failure:** `error-negative-root` called `square_root` once, as expected, but the tool returned no error. Offline, `square_root(-16)` does return an error, so the model may have sent a non-negative number. **This is not confirmed**, because the runner did not record arguments.
+- **Rate limits:** Groq rate-limited most requests from the fourth prompt on. Every one recovered on its first retry, after 6 to 10 seconds. The average latency of 15.43 s per prompt includes those waits.
+- **What we did:** a failed case now prints each tool call's arguments, error flag and output, plus the number of retries and the time spent waiting. Only `tests/e2e/run_e2e.py` changed; `toolcall/` did not.
+- **What we did NOT do:** a second live run, so the new output has only been tested offline. The 20 prompts do not use the execution policies from iteration 8, so those remain untested against a real model.
+- **Evidence:** red: 3 of the 4 new tests failed before the code existed. The fourth guards that a passed case prints no details, and passed from the start. Green: 196 passed with the network blocked.
+- **Decision record:** [05](decisions/05-testing-strategy.md)
+- Commit: "test(e2e): show tool arguments and retry waits for failed cases"

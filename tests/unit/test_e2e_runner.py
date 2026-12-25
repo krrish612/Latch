@@ -91,6 +91,42 @@ def test_report_shows_each_case_and_the_total(capsys):
     assert "PASS" in out and "FAIL" in out and "1/2 passed" in out
 
 
+def test_failed_case_prints_arguments_error_flag_and_output_of_each_call(capsys):
+    positive = tool_call("4", "square_root", {"x": 16})
+    result = run(
+        make_case(tools={"calculator": 1}),
+        tool_calls_response(positive, NEGATIVE), tool_calls_response(PARIS), text_response("x"),
+    )
+    run_e2e.print_report([result])
+    out = capsys.readouterr().out
+    assert 'turn 1: square_root({"x": 16}) is_error=False -> {"x": 16.0, "result": 4.0}' in out
+    assert 'turn 1: square_root({"x": -4}) is_error=True -> {"error": "Cannot take' in out
+    assert 'turn 2: get_weather({"city": "Paris"}) is_error=False -> ' in out
+
+
+def test_passed_case_prints_no_call_details(capsys):
+    result = run(make_case(tools={"get_weather": 1}), tool_calls_response(PARIS), text_response("x"))
+    run_e2e.print_report([result])
+    assert "is_error" not in capsys.readouterr().out
+
+
+def test_long_arguments_and_output_are_cut_short():
+    long_call = tool_call("5", "get_weather", {"city": "x" * 5000})
+    [detail] = run(make_case(), tool_calls_response(long_call), text_response("x")).details
+    assert "..." in detail and len(detail) < 500
+
+
+def test_failed_case_prints_how_long_it_waited_for_retries(monkeypatch, capsys):
+    slept = []
+    monkeypatch.setattr(run_e2e.time, "sleep", slept.append)
+    limited = status_error(429, headers={"retry-after": "7"})
+    client = FakeClient(limited, tool_calls_response(PARIS), limited, text_response("x"))
+    result = run_e2e.run_case(make_case(), client, default_registry(), Settings())
+    assert slept == [7, 7]  # it still really waits
+    run_e2e.print_report([result])
+    assert "retries: 2, waited 14.0s" in capsys.readouterr().out
+
+
 def test_main_makes_no_client_unless_run_e2e_is_1(monkeypatch, capsys):
     monkeypatch.setattr(run_e2e, "load_dotenv", lambda: None)
     monkeypatch.setattr(run_e2e, "make_client", lambda settings: pytest.fail("client created"))

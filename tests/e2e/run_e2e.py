@@ -18,7 +18,7 @@ from dotenv import load_dotenv
 from tests.e2e.cases import CASES, Case
 from toolcall import ConversationResult, Settings, ToolRegistry, run_conversation
 from toolcall.client import make_client
-from toolcall.errors import MissingAPIKeyError
+from toolcall.errors import MissingAPIKeyError, truncate
 from toolcall.tools import default_registry
 
 
@@ -29,6 +29,8 @@ class CaseResult:
     turns: int
     latency_s: float
     tool_calls: list[str]
+    details: list[str]  # one line per tool call
+    retry_waits: list[float]
 
     @property
     def passed(self) -> bool:
@@ -56,13 +58,38 @@ def check(case: Case, result: ConversationResult) -> list[str]:
     return failures
 
 
+def call_details(result: ConversationResult) -> list[str]:
+    """One line per tool call: arguments, error flag and output.
+
+    Arguments come from the echoed assistant message, where invalid JSON appears as {}. The
+    output then says that the JSON was invalid.
+    """
+    requests = [m["tool_calls"] for m in result.messages if m.get("tool_calls")]
+    return [
+        f"turn {turn}: {outcome.name}({truncate(call['function']['arguments'], 200)}) "
+        f"is_error={outcome.is_error} -> {truncate(outcome.content, 200)}"
+        for turn, (calls, outcomes) in enumerate(zip(requests, result.tool_turns), 1)
+        for call, outcome in zip(calls, outcomes)
+    ]
+
+
 def run_case(case: Case, client: Any, registry: ToolRegistry, settings: Settings) -> CaseResult:
+    retry_waits: list[float] = []
+
+    def sleep(seconds: float) -> None:
+        retry_waits.append(seconds)
+        time.sleep(seconds)
+
     start = time.monotonic()
     result = run_conversation(
-        case.prompt, client=client, registry=registry, settings=replace(settings, max_turns=case.max_turns)
+        case.prompt, client=client, registry=registry,
+        settings=replace(settings, max_turns=case.max_turns), sleep=sleep,
     )
     latency = time.monotonic() - start  # includes any retry waits
-    return CaseResult(case, check(case, result), result.turns, latency, result.tool_calls)
+    return CaseResult(
+        case, check(case, result), result.turns, latency, result.tool_calls,
+        call_details(result), retry_waits,
+    )
 
 
 def print_report(results: list[CaseResult]) -> None:
@@ -74,6 +101,11 @@ def print_report(results: list[CaseResult]) -> None:
               f"{r.turns:>5}{r.latency_s:>8.2f}s  {tools}")
         for failure in r.failures:
             print(f"    {failure}")
+        if not r.passed:
+            for detail in r.details:
+                print(f"      {detail}")
+            if r.retry_waits:
+                print(f"      retries: {len(r.retry_waits)}, waited {sum(r.retry_waits):.1f}s")
     print("-" * 90)
     count = max(len(results), 1)
     print(f"{sum(r.passed for r in results)}/{len(results)} passed, "
