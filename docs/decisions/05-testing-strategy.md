@@ -1,6 +1,6 @@
 # 05 — Testing strategy
 
-**Status:** Proposed
+**Status:** Accepted (Groq). The original Anthropic-specific design is **Superseded**; see section 5.
 
 ## 1. What it is
 
@@ -8,28 +8,30 @@ Two suites with different jobs:
 
 **a) Unit suite (`pytest`, zero API calls)**
 - Tests schema generation, each tool, every error path in [03](03-error-handling.md), executor ordering and concurrency, the retry logic, and the turn guard.
-- The Anthropic client is replaced by a `FakeClient` that returns scripted responses (for example: turn 1 → two `tool_use` blocks; turn 2 → `end_turn` text). Tests assert on the exact `messages` the loop would have sent.
+- The Groq client is replaced by a `FakeClient` that returns scripted responses (for example: turn 1 → two tool calls; turn 2 → a text answer). Tests assert on the exact `messages` the loop would have sent.
 - Time and randomness are injected (`sleep`, `rng`), so retry tests run instantly and give the same result every run.
-- Network access is blocked for the whole session by a `conftest.py` fixture that patches `socket.socket.connect` to raise. Any accidental real call fails the test.
+- Network access is blocked for the whole session by a `conftest.py` fixture that patches the `socket` connect functions to raise. Any accidental real call fails the test.
 
 **b) E2E suite (20 real prompts, opt-in)**
-- `python -m tests.e2e.run_e2e` sends 20 prompts to the real API. It is skipped unless `ANTHROPIC_API_KEY` is set and `RUN_E2E=1`.
-- Each case states its expectation as data, for example:
+- `python -m tests.e2e.run_e2e` sends 20 prompts to the real API. It refuses to start unless `GROQ_API_KEY` is set and `RUN_E2E=1`.
+- Each case in `cases.py` states its expectation as data, for example:
 
 ```python
-Case(id="parallel-weather", prompt="Weather in Paris and Tokyo?",
-     expect_tools={"get_weather": 2}, expect_parallel=True, max_turns=3)
+Case("parallel-weather", "parallel", "What's the weather in Paris and in Tokyo?",
+     {"get_weather": 2}, min_parallel=2)
 ```
 
 - Categories: single call (4), parallel calls (4), bad args and edge cases (5), chained calls (4), no-tool (3).
-- For each case it records: pass/fail, which assertion failed, end-to-end latency, turn count, and tool calls made. It prints a summary table and writes `e2e_report.json`.
-- **Pass criteria check behaviour, not wording:** the right tools were called (by name and count), the parallel cases issued multiple `tool_use` blocks in one turn, error cases produced an `is_error` result *and* the run still finished with `status="ok"`, and no-tool prompts made zero tool calls. Answer text is checked only for key values that come from the fixtures (for example, that the mocked FX rate appears).
+- For each case it records pass/fail, which check failed, latency (including retry waits), turn count and the tools called, then prints a summary table.
+- **Pass criteria check behaviour, not wording:** the run ended with `status="ok"`; the right tools were called the right number of times; parallel cases issued their calls in one turn; chained cases took enough turns; error cases, and only those, produced a tool error. Error cases may retry the same tool.
+- The runner's own checks are unit-tested offline.
+- **The runner has not been run against the live API yet.** The prompts and expectations are untested against a real model.
 
 ## 2. Why we chose this approach
 
 - **Unit tests must be free, fast and deterministic.** No API key, no cost, no flakiness, so they can run in CI on every change. The scripted fake client is what makes multi-turn and parallel paths testable offline.
 - **Blocking the network enforces the "zero API calls" requirement** mechanically, instead of trusting it.
-- **E2E checks the part we can't mock:** whether Claude actually chooses the right tools, calls them in parallel when it should, and recovers from `is_error` results. That depends on our schema descriptions, so only a real model can test it.
+- **E2E checks the part we can't mock:** whether the model actually chooses the right tools, calls them in parallel when it should, and recovers from error results. That depends on our schema descriptions, so only a real model can test it.
 - **Mock tool data** (fixed weather, FX rates, stock prices) means E2E failures point to our layer or the model's behaviour, not a third-party API being down.
 - **Latency and turn counts** give us data for tuning `max_turns`, timeouts and tool descriptions ([04](04-retries-and-timeouts.md)).
 
@@ -44,16 +46,36 @@ Case(id="parallel-weather", prompt="Weather in Paris and Tokyo?",
 | An LLM-as-judge grader | Adds cost and its own variance. Structural assertions cover our requirements. Revisit if we need to grade answer quality. |
 
 **Known costs:**
-- E2E results are probabilistic. A single failure may be model variance, so the runner supports `--repeat N` and reports the pass rate per case.
-- The fake client can drift from the real response shape. To limit this, it builds responses from the SDK's own types (`anthropic.types.Message`, `ToolUseBlock`, `TextBlock`), not plain dicts.
+- E2E results are probabilistic. A single failure may be model variance, so rerun before treating it as a bug.
+- The fake client can drift from the real response shape. To limit this, it builds responses from the SDK's own types (`groq.types.chat.ChatCompletion`), not plain dicts.
 
-## 4. Where it lives (planned)
+## 4. Where it lives
 
 | Item | Location |
 |---|---|
-| Fake client and response builders | `tests/fakes.py` → `FakeClient`, `tool_use_response(...)`, `text_response(...)` |
+| Fake client and response builders | `tests/fakes.py` → `FakeClient`, `tool_calls_response()`, `text_response()`, `status_error()` |
 | Network block | `tests/conftest.py` → `_block_network` (autouse, session scope) |
-| Unit tests | `tests/unit/test_schema.py`, `test_executor.py`, `test_errors.py`, `test_calculator.py`, `test_client_retry.py`, `test_timeouts.py`, `test_loop.py` |
-| E2E cases | `tests/e2e/cases.py` → `CASES: list[Case]` |
-| E2E runner and report | `tests/e2e/run_e2e.py` → `main()`, `run_case(case) -> CaseResult`, `print_report(results)` |
-| Commands | `pytest` (unit) · `RUN_E2E=1 python -m tests.e2e.run_e2e [--repeat N]` (E2E) |
+| Unit tests | `tests/unit/` → `test_schema.py`, `test_tools.py`, `test_calculator.py`, `test_errors.py`, `test_executor.py`, `test_timeouts.py`, `test_client_retry.py`, `test_config.py`, `test_loop.py`, `test_network_block.py`, `test_e2e_runner.py` |
+| E2E cases | `tests/e2e/cases.py` → `Case`, `CASES` |
+| E2E runner and report | `tests/e2e/run_e2e.py` → `main()`, `run_case()`, `check()`, `print_report()` |
+| Commands | `python -m pytest` (unit) · `RUN_E2E=1 python -m tests.e2e.run_e2e` (E2E) |
+
+## 5. Superseded design
+
+This record was first written for the Anthropic Messages API, before any code existed. The project moved to Groq before implementation, so the left column was never built.
+
+| Original (**Superseded**) | Current (**Accepted**) |
+|---|---|
+| Fakes built from `anthropic.types` | Fakes built from `groq.types.chat` |
+| E2E needs `ANTHROPIC_API_KEY` | E2E needs `GROQ_API_KEY` |
+| Runner supports `--repeat N` and writes `e2e_report.json` | Runner prints a summary table; rerun by hand |
+
+## 6. Step-by-Step Implementation Log
+
+1. Wrote `tests/unit/test_network_block.py`, which proves that both ways of opening a connection are blocked. With the blocker removed in a copy, it fails.
+2. Wrote `tests/unit/test_e2e_runner.py` before the runner existed. It failed on the missing module, then passed once `tests/e2e/cases.py` and `run_e2e.py` were added.
+3. **Choice:** test the runner's pass/fail logic offline with the scripted client, including nine ways a case can fail. Otherwise a broken check would only show up during a paid run.
+4. **Choice:** error cases accept repeated calls to the same tool, because a model may retry. All other cases need exact call counts.
+5. **Shortcut rejected:** checking the answer's wording, which changes between runs and models.
+6. **Dropped from the original plan:** `--repeat N` and the JSON report. The summary table covers what is needed now.
+7. **Not done:** no live Groq call was made, so the 20 prompts are untested against a real model.

@@ -56,4 +56,12 @@ A commit cannot contain its own hash, so each entry's hash is filled in by the n
 - **What we did NOT do:** change `DEFAULT_MODEL`, although Groq shut it down for free and developer accounts on 2026-08-16. That is the owner's decision. Timed-out threads still run until their function returns, because Python cannot stop them safely.
 - **Evidence:** red: 1 failed, 45 passed. Green: 46 passed. Full suite: 142 passed. Against a deliberately broken copy, 5 retry and timeout tests failed.
 - **Decision record:** [04](decisions/04-retries-and-timeouts.md)
+- Commit: `d5eba7b`
+
+## Loop 5: testing strategy and E2E runner
+
+- **What we did:** added `tests/unit/test_network_block.py`, `tests/unit/test_e2e_runner.py`, `tests/e2e/cases.py` (`CASES`, 20 prompts) and `tests/e2e/run_e2e.py` (`main`, `run_case`, `check`, `print_report`).
+- **What we did NOT do:** run the prompts against Groq, because live calls need approval. Dropped `--repeat N` and the JSON report from the original plan as unnecessary for now.
+- **Evidence:** red: `test_e2e_runner.py` failed on the missing `tests.e2e` module. Green: 15 passed. Full suite: 157 passed. Without `RUN_E2E=1` the runner exits with code 2 and makes no calls. With the network blocker removed in a copy, its test failed.
+- **Decision record:** [05](decisions/05-testing-strategy.md)
 - Commit: _pending_

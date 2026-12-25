@@ -14,7 +14,7 @@ This folder records every architectural and logic decision in the Claude tool-ca
 | 02 | [Parallel execution](02-parallel-execution.md) | Accepted | Run every tool call in a turn concurrently and send back one `role: tool` message per call, in order. |
 | 03 | [Error handling](03-error-handling.md) | Accepted | Every tool-level failure becomes a `role: tool` message containing `{"error": ...}`. The loop never raises because of model output. |
 | 04 | [Retries and timeouts](04-retries-and-timeouts.md) | Accepted | Exponential backoff with jitter on 429/5xx, per-tool timeouts, a batch deadline, and a max-turn guard. |
-| 05 | [Testing strategy](05-testing-strategy.md) | Proposed | A pytest unit suite with zero network calls, plus a 20-prompt E2E runner that reports pass/fail and latency. |
+| 05 | [Testing strategy](05-testing-strategy.md) | Accepted | A pytest unit suite with zero network calls, plus a 20-prompt E2E runner that reports pass/fail, latency and turns. |
 
 ## Overall flow
 
