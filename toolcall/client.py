@@ -16,7 +16,7 @@ import groq
 from dotenv import load_dotenv
 
 from toolcall.config import Settings
-from toolcall.errors import MissingAPIKeyError
+from toolcall.errors import MissingAPIKeyError, ProviderError
 
 log = logging.getLogger(__name__)
 
@@ -50,6 +50,8 @@ def is_retryable(exc: BaseException) -> bool:
     Groq-specific: a 400 with code `tool_use_failed` means the model produced a malformed tool
     call. That is sampling variance, not a bug in our request, so it is retried.
     """
+    if isinstance(exc, ProviderError):
+        return exc.retryable
     if isinstance(exc, groq.APIConnectionError):  # includes APITimeoutError
         return True
     if isinstance(exc, groq.APIStatusError):

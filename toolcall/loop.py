@@ -17,7 +17,7 @@ import groq
 
 from toolcall.client import call_with_backoff
 from toolcall.config import Settings
-from toolcall.errors import ToolError
+from toolcall.errors import ProviderError, ToolError
 from toolcall.executor import (
     ApprovalHandler,
     RunState,
@@ -144,7 +144,7 @@ def run_conversation(
                 temperature=s.temperature,
                 max_completion_tokens=s.max_completion_tokens,
             )
-        except groq.GroqError as exc:
+        except (groq.GroqError, ProviderError) as exc:
             log.error("API call failed on turn %d: %s", turn, exc)
             return ConversationResult("api_error", None, turn, messages, tool_turns,
                                       error=f"{type(exc).__name__}: {exc}")

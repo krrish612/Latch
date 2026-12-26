@@ -108,6 +108,23 @@ print(report.ok, report.drift, report.skipped)
 
 The details are in [record 07](docs/decisions/07-trace-and-replay.md).
 
+## Other providers
+
+Groq is the default. To use OpenAI or Anthropic, install their SDK yourself and wrap its client:
+
+```python
+import anthropic
+from toolcall.providers import AnthropicAdapter  # or OpenAIAdapter
+
+result = run_conversation(
+    "What's the weather in Paris?",
+    client=AnthropicAdapter(anthropic.Anthropic(max_retries=0)), registry=registry,
+    settings=Settings(model="claude-opus-5-6", max_completion_tokens=4096),
+)
+```
+
+**These two adapters have only been tested offline with fakes, never against the real APIs.** `Settings.temperature` is not sent, because many of their models reject it. The other limits are in [record 08](docs/decisions/08-provider-adapters.md).
+
 ## Tests
 
 ```bash
@@ -141,10 +158,11 @@ If your Groq tier allows more and answers come back as `truncated`, raise the li
 |---|---|
 | `toolcall/schema.py`, `registry.py` | Python function → tool schema and argument validator |
 | `toolcall/executor.py` | Scheduling, execution policies, timeouts, argument checks |
-| `toolcall/errors.py` | `ToolError` and model-facing error messages |
+| `toolcall/errors.py` | `ToolError`, `ProviderError` and model-facing error messages |
 | `toolcall/client.py` | Groq client and retries |
 | `toolcall/loop.py` | The conversation loop |
 | `toolcall/trace.py` | Recording a conversation to JSON and replaying it offline |
+| `toolcall/providers.py` | Adapters for OpenAI and Anthropic clients |
 | `toolcall/config.py` | Defaults: model, timeouts, retries, turn limit |
 | `toolcall/tools/` | Five sample tools |
 

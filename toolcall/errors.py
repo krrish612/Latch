@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 
 from pydantic import ValidationError
 
@@ -15,6 +16,15 @@ class ToolError(Exception):
 
 class MissingAPIKeyError(RuntimeError):
     """GROQ_API_KEY is not set. This is a configuration error, raised before any request."""
+
+
+class ProviderError(Exception):
+    """An API failure reported by an adapter in `toolcall/providers.py`."""
+
+    def __init__(self, message: str, *, retryable: bool = False, response: Any = None) -> None:
+        super().__init__(message)
+        self.retryable = retryable
+        self.response = response  # its headers may ask for a wait
 
 
 def truncate(text: str, limit: int = MAX_ERROR_CHARS) -> str:
