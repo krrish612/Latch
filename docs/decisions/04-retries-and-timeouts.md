@@ -49,7 +49,8 @@ Four separate guards:
 - **The default model is a preview model.** `DEFAULT_MODEL` is `qwen/qwen3.8-27b`. Groq says [preview models](https://console.groq.com/docs/models) are for evaluation and may be withdrawn at short notice. It was chosen because, in Groq's tables on 2026-12-25, it was the model open to all accounts that supports parallel tool calls ([02](02-parallel-execution.md)). `GROQ_MODEL` overrides it.
 - `max_turns=8` is a guess. The E2E chained-call prompts should need at most 3–4 turns, so 8 leaves headroom. Tune it from the E2E turn-count data.
 - **Answers longer than 512 tokens are cut off** and returned as `status="truncated"`. A tool call could be cut off too; we have not seen how Groq reports that. Accounts with a higher limit can raise the setting.
-- **512 does not end rate limits.** Two requests in one minute can still pass 1,000 tokens, so the retries above are still needed. 512 has not been tried live yet.
+- **512 does not end rate limits.** Two requests in one minute can still pass 1,000 tokens, so the retries above are still needed. The same account also has a limit of 7,000 input tokens per minute, which caused retries in the fourth live run.
+- **512 has no complete live run yet.** Runs 3 and 4 used it without a "Request too large" error, but both stopped early ([build log](../BUILD_LOG.md), iteration 13).
 - Jitter makes retry timing non-deterministic, so tests inject the RNG and sleep function.
 
 ## 4. Where it lives

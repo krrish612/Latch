@@ -141,8 +141,30 @@ Each entry names its commit by title.
 - **What we did:** added `.github/workflows/ci.yml`. On pull requests and pushes to `main` it runs `python -m pytest`, `ruff check .` and `pyright toolcall tests/e2e` on Python 3.11, the oldest version we support. It has read-only access to the repo, uses no secrets and never starts the live E2E runner.
 - **First GitHub run (`52007559375`):** all 225 tests passed on Linux with Python 3.11.18, but lint failed with 17 errors. The workflow had installed the newest `ruff` (0.17.8), while the local version is 0.15.10. The type check was skipped.
 - **Fix:** the workflow now pins `ruff==0.15.10` and `pyright==1.1.414`, the versions that pass locally. Both pinned runs passed on Linux with Python 3.11.18, with 225 tests and no `ruff` or `pyright` errors: `52008071582` on PR #6 and `52009772781` on `main`.
-- **Follow-up:** the checkout step now sets `persist-credentials: false`, so later steps cannot read the checkout token. CodeRabbit suggested this on PR #6. **This change has not run on GitHub yet.**
+- **Follow-up:** the checkout step now sets `persist-credentials: false`, so later steps cannot read the checkout token. CodeRabbit suggested this on PR #6. It passed on GitHub in runs `52011560614` (PR #7) and `52011927735` (`main`), with 225 tests and no `ruff` or `pyright` errors.
 - **What we did NOT do:** adopt the rules `ruff` 0.17.8 reports, or add either checker to the project dependencies. `pyright` skips `tests/unit`, which has 18 existing type errors.
 - **Evidence:** the same three checks pass locally on Python 3.13: 225 tests with the network blocked, and no `ruff` or `pyright` errors.
 - **Decision record:** [05](decisions/05-testing-strategy.md) (unchanged; CI runs the existing checks)
 - Commits: "ci: run offline tests, lint and type checks", "ci: pin ruff and pyright versions", "ci: disable checkout credential persistence and sync build log"
+
+## Iteration 13: third and fourth live runs
+
+Both runs used `qwen/qwen3.8-27b` with the 512-token output limit. Neither finished all 20 prompts.
+
+- **Run 3 (from prior session notes; raw output not saved):** 11 of 20 passed. The daily request quota ran out and blocked 8 cases before they reached the model. The ninth failure was `error-negative-root`. The notes list no "Request too large" errors and no truncated answers.
+- **Run 4 (on `5b450fe`):** 16 of 20 cases finished, and **15 of those passed**. The machine ran low on memory and the run was stopped during case 17, `chained-three-steps`. It was not restarted, because only one run was approved.
+
+  | Question | Run 4 |
+  |---|---|
+  | `single-currency` and `parallel-weather`, which failed in run 2 | Both passed |
+  | `429` "Request too large" | None |
+  | Daily quota error | None |
+  | Truncated answers | None in the 15 passed cases |
+  | `error-negative-root` | Failed again. Its arguments are unknown, because the report prints at the end of a run |
+  | Not finished | `chained-three-steps`, `none-greeting`, `none-knowledge`, `none-writing` |
+
+- **New finding:** rate limits still slow every run. The two `429` messages we kept named a different limit, 7,000 *input* tokens per minute. The run made 32 rate-limit retries and every finished case recovered. Lowering the output limit does not help with this one.
+- **What this shows:** 512 cleared the error it was meant to fix in every case that ran. A complete 20-prompt run is still missing. The total runtime is not reported, because the interrupted run has no reliable figure.
+- **What we did NOT do:** the live check of trace recording and execution policies, which was planned only if run 4 finished. Both remain untested against a real model. No code changed.
+- **Decision records:** [04](decisions/04-retries-and-timeouts.md), [05](decisions/05-testing-strategy.md)
+- Commit: "docs: record live runs 3 and 4 and the passing CI runs"
