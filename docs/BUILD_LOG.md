@@ -140,8 +140,9 @@ Each entry names its commit by title.
 
 - **What we did:** added `.github/workflows/ci.yml`. On pull requests and pushes to `main` it runs `python -m pytest`, `ruff check .` and `pyright toolcall tests/e2e` on Python 3.11, the oldest version we support. It has read-only access to the repo, uses no secrets and never starts the live E2E runner.
 - **First GitHub run (`52007559375`):** all 225 tests passed on Linux with Python 3.11.18, but lint failed with 17 errors. The workflow had installed the newest `ruff` (0.17.8), while the local version is 0.15.10. The type check was skipped.
-- **Fix:** the workflow now pins `ruff==0.15.10` and `pyright==1.1.414`, the versions that pass locally. **The pinned versions have not run on GitHub yet.**
+- **Fix:** the workflow now pins `ruff==0.15.10` and `pyright==1.1.414`, the versions that pass locally. Both pinned runs passed on Linux with Python 3.11.18, with 225 tests and no `ruff` or `pyright` errors: `52008071582` on PR #6 and `52009772781` on `main`.
+- **Follow-up:** the checkout step now sets `persist-credentials: false`, so later steps cannot read the checkout token. CodeRabbit suggested this on PR #6. **This change has not run on GitHub yet.**
 - **What we did NOT do:** adopt the rules `ruff` 0.17.8 reports, or add either checker to the project dependencies. `pyright` skips `tests/unit`, which has 18 existing type errors.
 - **Evidence:** the same three checks pass locally on Python 3.13: 225 tests with the network blocked, and no `ruff` or `pyright` errors.
 - **Decision record:** [05](decisions/05-testing-strategy.md) (unchanged; CI runs the existing checks)
-- Commits: "ci: run offline tests, lint and type checks", "ci: pin ruff and pyright versions"
+- Commits: "ci: run offline tests, lint and type checks", "ci: pin ruff and pyright versions", "ci: disable checkout credential persistence and sync build log"
