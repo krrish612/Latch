@@ -116,7 +116,7 @@ python -m pytest
 
 The unit tests block network access and need no API key.
 
-GitHub Actions is set up to run them on pull requests and pushes to `main`, along with `ruff check .` and `pyright toolcall tests/e2e`. It makes no Groq calls.
+GitHub Actions is set up to run them on pull requests and pushes to `main`, along with `ruff check .` and `pyright toolcall tests`. It makes no Groq calls.
 
 The end-to-end runner sends 20 prompts to the real Groq API, which uses your quota. It only starts when `RUN_E2E=1`:
 

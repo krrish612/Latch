@@ -168,3 +168,12 @@ Both runs used `qwen/qwen3.8-27b` with the 512-token output limit. Neither finis
 - **What we did NOT do:** the live check of trace recording and execution policies, which was planned only if run 4 finished. Both remain untested against a real model. No code changed.
 - **Decision records:** [04](decisions/04-retries-and-timeouts.md), [05](decisions/05-testing-strategy.md)
 - Commit: "docs: record live runs 3 and 4 and the passing CI runs"
+
+## Iteration 14: newer lint rules and full type checks
+
+- **What we did:** moved CI from `ruff` 0.15.10 to 0.17.8 and fixed the 17 findings it reports. Fixed the 18 `pyright` errors in `tests/unit`, so CI now checks all of `toolcall` and `tests`.
+- **Behaviour:** nothing in `toolcall/` should act differently. The changes there are import locations, two comments, one type annotation without quotes, two nested `if`s joined into one, and `Decimal(1)` in place of `Decimal("1")`.
+- **What we did NOT do:** silence any finding with `noqa` or `type: ignore`, or add either checker to the project dependencies.
+- **Evidence:** 225 passed with the network blocked, and no `ruff` 0.17.8 or `pyright` 1.1.414 errors, all locally. The new CI settings have not run on GitHub yet; they will when this change is in a pull request to `main`.
+- **Decision record:** [05](decisions/05-testing-strategy.md) (unchanged)
+- Commit: "chore: adopt ruff 0.17.8 and type-check the unit tests"

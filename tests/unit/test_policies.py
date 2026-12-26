@@ -8,7 +8,13 @@ from typing import Any
 import pytest
 
 from tests.fakes import FakeClient, text_response, tool_call, tool_calls_response
-from toolcall import RunState, ToolError, ToolRegistry, execute_tool_calls, run_conversation
+from toolcall import (
+    RunState,
+    ToolError,
+    ToolRegistry,
+    execute_tool_calls,
+    run_conversation,
+)
 
 
 def noop() -> str:
@@ -20,6 +26,7 @@ def test_policies_default_to_the_old_parallel_behaviour():
     registry = ToolRegistry()
     registry.register(noop)
     spec = registry.get("noop")
+    assert spec is not None
     assert (spec.concurrency, spec.sync_group, spec.cache, spec.max_calls, spec.requires_approval) == (
         "parallel", None, False, None, False,
     )
@@ -32,6 +39,7 @@ def test_register_stores_policies_and_keeps_them_out_of_the_schema():
         name="strict", concurrency="exclusive", sync_group="db", cache=True, max_calls=2, requires_approval=True
     )(noop)
     spec = registry.get("strict")
+    assert spec is not None
     assert (spec.concurrency, spec.sync_group, spec.cache, spec.max_calls, spec.requires_approval) == (
         "exclusive", "db", True, 2, True,
     )
@@ -334,6 +342,7 @@ def test_a_slow_approval_does_not_use_up_the_batch_deadline(counted):
 def test_no_approval_is_asked_for_a_tool_that_reached_its_limit(counted):
     counted.add("pay", requires_approval=True, max_calls=1)
     asked = []
+    outcomes = []
     state = RunState()
     for n in range(2):
         outcomes = execute_tool_calls(

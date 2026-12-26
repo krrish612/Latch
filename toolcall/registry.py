@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable, Iterator, overload
+from collections.abc import Callable, Iterator
+from typing import Any, overload
 
 from toolcall.schema import Concurrency, ToolSpec, function_to_tool
 

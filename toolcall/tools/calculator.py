@@ -5,7 +5,8 @@ from __future__ import annotations
 import ast
 import math
 import operator
-from typing import Annotated, Callable
+from collections.abc import Callable
+from typing import Annotated
 
 from pydantic import Field
 
@@ -39,9 +40,11 @@ def _check_magnitude(value: float) -> float:
 
 
 def _safe_pow(base: float, exp: float) -> float:
-    if isinstance(base, int) and isinstance(exp, int) and exp > 0 and abs(base) > 1:
-        if exp * abs(base).bit_length() > MAX_RESULT_BITS:
-            raise ToolError("Result is too large.")
+    if (
+        isinstance(base, int) and isinstance(exp, int) and exp > 0 and abs(base) > 1
+        and exp * abs(base).bit_length() > MAX_RESULT_BITS
+    ):
+        raise ToolError("Result is too large.")
     try:
         result = base**exp
     except OverflowError as exc:

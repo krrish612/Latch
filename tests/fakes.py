@@ -83,6 +83,8 @@ class _Chat:
 class FakeClient:
     """`client.chat.completions.create(**kw)` returns or raises the scripted items in order."""
 
+    api_key: str | None = None
+
     def __init__(self, *script: Any) -> None:
         self.completions = _Completions(list(script))
         self.chat = _Chat(self.completions)
