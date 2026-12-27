@@ -28,6 +28,7 @@ Case("parallel-weather", "parallel", "What's the weather in Paris and in Tokyo?"
 - The runner's own checks are unit-tested offline.
 - **First live run:** 19 of 20 passed on `qwen/qwen3.8-27b`. The [build log](../BUILD_LOG.md) (iteration 9) has the details.
 - **Second live run:** 17 of 20 passed (iteration 11). `error-negative-root` failed again, and the new output showed that the model had sent `16` instead of `-16`. The other two failures were rate limits ([04](04-retries-and-timeouts.md)).
+- **Third and fourth live runs:** both stopped early (iteration 13). The fourth passed 15 of the 16 cases it finished.
 - No prompt covers the execution policies in [06](06-execution-policies.md) or trace recording in [07](07-trace-and-replay.md).
 
 ## 2. Why we chose this approach
