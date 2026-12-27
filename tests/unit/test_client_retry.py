@@ -1,5 +1,6 @@
 """Retry classification, backoff and client construction. See decision 04."""
 
+import groq
 import pytest
 
 from tests.fakes import connection_error, status_error
@@ -22,7 +23,7 @@ def run(errors, *, rng=lambda: 1.0, **settings):
         result = call_with_backoff(
             create, settings=Settings(**settings), sleep=sleeps.append, rng=rng, model="m"
         )
-    except Exception as exc:
+    except (groq.GroqError, ValueError) as exc:
         result = exc
     return result, sleeps, len(attempts)
 

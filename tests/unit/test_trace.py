@@ -5,9 +5,22 @@ import math
 
 import pytest
 
-from tests.fakes import FakeClient, connection_error, status_error, text_response, tool_call, tool_calls_response
+from tests.fakes import (
+    FakeClient,
+    connection_error,
+    status_error,
+    text_response,
+    tool_call,
+    tool_calls_response,
+)
 from toolcall import Settings, ToolError, ToolRegistry
-from toolcall.trace import TraceError, load_trace, record_conversation, replay, save_trace
+from toolcall.trace import (
+    TraceError,
+    load_trace,
+    record_conversation,
+    replay,
+    save_trace,
+)
 
 SECRET = "gsk_" + "notarealkey" * 3
 
@@ -72,7 +85,9 @@ def test_recording_returns_the_normal_result_and_everything_that_happened():
 
 def test_malformed_arguments_are_kept_as_the_model_sent_them():
     _, trace = record(Tools(), tool_calls_response(tool_call("a", "look", "{broken")), text_response("x"))
-    assert trace.turns[0].response.tool_calls[0].arguments == "{broken"
+    response = trace.turns[0].response
+    assert response is not None
+    assert response.tool_calls[0].arguments == "{broken"
 
 
 def test_policies_and_definitions_of_the_tools_are_recorded():
@@ -214,7 +229,7 @@ def test_replay_never_runs_a_tool_that_needed_or_needs_approval():
     script = [tool_calls_response(pay("a", 1), pay("b", 2)), text_response("x")]
     _, trace = record(Tools(), *script, approval_handler=lambda name, args: args["n"] == 1)
     for policies in ({}, {"requires_approval": False}):
-        tools = Tools(**policies)
+        tools = Tools("v1", **policies)
         report = replay(trace, tools.registry)
         assert tools.runs == []
         assert "turn 1, call 1 (pay)" in report.skipped

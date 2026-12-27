@@ -11,7 +11,7 @@ from toolcall.errors import ToolError
 
 # Units of each currency per 1 USD. Strings so the Decimals are exact.
 USD_RATES: dict[str, Decimal] = {
-    "USD": Decimal("1"),
+    "USD": Decimal(1),
     "EUR": Decimal("0.92"),
     "GBP": Decimal("0.79"),
     "JPY": Decimal("151.50"),

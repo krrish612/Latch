@@ -114,4 +114,5 @@ def test_register_decorator_applies_name_and_timeout():
         """Look up x."""
 
     assert registry.names() == ["lookup"]
-    assert registry.get("lookup").timeout_s == 2
+    spec = registry.get("lookup")
+    assert spec is not None and spec.timeout_s == 2

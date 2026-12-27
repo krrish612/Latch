@@ -11,9 +11,10 @@ import logging
 import threading
 import time
 from collections import Counter
+from collections.abc import Callable, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from dataclasses import dataclass, field
-from typing import Any, Callable, Sequence
+from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
@@ -141,7 +142,7 @@ def _run(job: _Job, state: RunState) -> tuple[str, bool]:
         return content, False
     except ToolError as exc:
         return error_content(str(exc)), True
-    except Exception as exc:  # noqa: BLE001 - the whole point is to contain tool failures
+    except Exception as exc:  # the whole point is to contain tool failures
         log.exception("Tool %s raised", spec.name)
         return error_content(f"{spec.name} failed: {type(exc).__name__}: {truncate(str(exc), 200)}"), True
 
@@ -166,7 +167,7 @@ def _approved(job: _Job, handler: ApprovalHandler | None) -> bool:
         # A copy, so that the handler cannot change what runs after approving it. `is True`
         # also rejects the truthy coroutine an async handler would return.
         return handler(job.spec.name, copy.deepcopy(job.kwargs)) is True
-    except Exception:  # noqa: BLE001 - fail closed
+    except Exception:  # fail closed
         log.exception("Approval handler failed for %s", job.spec.name)
         return False
 

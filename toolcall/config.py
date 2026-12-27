@@ -32,7 +32,7 @@ class Settings:
     request_timeout_s: float = 60.0
 
     @classmethod
-    def from_env(cls) -> "Settings":
+    def from_env(cls) -> Settings:
         """Build settings, letting GROQ_MODEL (environment or `.env`) override the default model."""
         load_dotenv()
         return cls(model=os.environ.get("GROQ_MODEL") or DEFAULT_MODEL)

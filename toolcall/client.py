@@ -9,7 +9,8 @@ import logging
 import os
 import random
 import time
-from typing import Any, Callable
+from collections.abc import Callable
+from typing import Any
 
 import groq
 from dotenv import load_dotenv

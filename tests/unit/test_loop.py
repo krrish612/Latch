@@ -1,15 +1,23 @@
 """The conversation loop, driven by a scripted client."""
 
 import json
+from typing import Any
 
 import pytest
 
-from tests.fakes import FakeClient, connection_error, status_error, text_response, tool_call, tool_calls_response
+from tests.fakes import (
+    FakeClient,
+    connection_error,
+    status_error,
+    text_response,
+    tool_call,
+    tool_calls_response,
+)
 from toolcall import Settings, run_conversation
 from toolcall.tools import default_registry
 
 
-def converse(*script, prompt="hi", **settings):
+def converse(*script, prompt: str | list[dict[str, Any]] = "hi", **settings):
     client = FakeClient(*script)
     sleeps = []
     result = run_conversation(
@@ -94,7 +102,7 @@ def test_max_turns_returns_a_status_instead_of_raising():
     call = tool_calls_response(tool_call("c", "square_root", {"x": 4}))
     result, client, _ = converse(call, call, call, max_turns=3)
     assert (result.status, result.text, result.turns) == ("max_turns", None, 3)
-    assert "3 turns" in result.error
+    assert "3 turns" in (result.error or "")
     assert len(client.calls) == 3
 
 
@@ -107,7 +115,7 @@ def test_retryable_api_errors_are_retried_inside_a_turn():
 def test_api_failure_returns_a_status_instead_of_raising(script):
     result, _, _ = converse(*script, max_retries=2)
     assert (result.status, result.text) == ("api_error", None)
-    assert "HTTP" in result.error
+    assert "HTTP" in (result.error or "")
 
 
 def test_response_without_choices_is_an_api_error():

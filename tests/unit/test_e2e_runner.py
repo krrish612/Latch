@@ -6,7 +6,13 @@ import pytest
 
 from tests.e2e import run_e2e
 from tests.e2e.cases import CASES, Case
-from tests.fakes import FakeClient, status_error, text_response, tool_call, tool_calls_response
+from tests.fakes import (
+    FakeClient,
+    status_error,
+    text_response,
+    tool_call,
+    tool_calls_response,
+)
 from toolcall import Settings
 from toolcall.tools import default_registry
 
