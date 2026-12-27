@@ -132,7 +132,6 @@ def test_openai_round_trip_uses_the_chat_completions_format(registry):
     assert first["messages"][0] == {"role": "system", "content": "Be brief."}
     assert first["max_completion_tokens"] == 512
     assert first["tools"][0]["function"]["name"] == "double"
-    assert first["parallel_tool_calls"] is True
     assert [c["id"] for c in second["messages"][2]["tool_calls"]] == ["a", "b"]
     assert second["messages"][3:] == [
         {"role": "tool", "tool_call_id": "a", "content": "4"},
@@ -140,10 +139,51 @@ def test_openai_round_trip_uses_the_chat_completions_format(registry):
     ]
 
 
-def test_openai_requests_leave_out_what_some_models_reject():
-    client = FakeClient(text_response("hello"))
+def test_openai_requests_leave_out_what_some_models_reject(registry):
+    client = FakeClient(text_response("hello"), text_response("hello"))
     converse(OpenAIAdapter(client), ToolRegistry())
-    assert set(client.calls[0]) == {"model", "messages", "max_completion_tokens"}
+    converse(OpenAIAdapter(client), registry)
+    always = {"model", "messages", "max_completion_tokens", "timeout"}
+    assert [set(call) for call in client.calls] == [always, always | {"tools", "tool_choice"}]
+
+
+@pytest.mark.parametrize("parallel", [True, False])
+def test_openai_options_are_sent_only_when_set(registry, parallel):
+    client = FakeClient(text_response("hello"), text_response("hello"))
+    adapter = OpenAIAdapter(client, reasoning_effort="none", parallel_tool_calls=parallel)
+    converse(adapter, registry)
+    converse(adapter, ToolRegistry())
+    with_tools, without_tools = client.calls
+    assert (with_tools["reasoning_effort"], with_tools["parallel_tool_calls"]) == ("none", parallel)
+    assert without_tools["reasoning_effort"] == "none"
+    assert "parallel_tool_calls" not in without_tools  # rejected without tools
+
+
+@pytest.mark.parametrize("arguments", ["", "{}", '{"n": '])
+def test_openai_cut_off_tool_call_does_not_run(arguments):
+    ran = []
+    tools = ToolRegistry()
+
+    @tools.register
+    def ping(n: int = 1) -> str:
+        """Ping."""
+        ran.append(n)
+        return "pong"
+
+    cut_off = tool_calls_response(tool_call("a", "ping", arguments), content="Let me")
+    cut_off.choices[0].finish_reason = "length"
+    result, _ = converse(OpenAIAdapter(FakeClient(cut_off)), tools)
+    assert (result.status, result.text, result.tool_calls, ran) == ("truncated", "Let me", [], [])
+
+
+def test_openai_refusal_is_an_error_and_not_an_empty_answer(registry):
+    refused = text_response("")
+    refused.choices[0].message = refused.choices[0].message.model_copy(
+        update={"content": None, "refusal": "I can't help."}
+    )
+    result, sleeps = converse(OpenAIAdapter(FakeClient(refused)), registry)
+    assert (result.status, result.text, sleeps) == ("api_error", None, [])
+    assert "I can't help." in (result.error or "")
 
 
 def test_openai_cut_off_answer_is_truncated(registry):
@@ -162,6 +202,7 @@ def test_anthropic_request_puts_system_tools_and_limit_where_the_api_wants_them(
     assert request == {  # no temperature: current Claude models reject it
         "model": "some-model",
         "max_tokens": 512,
+        "timeout": 60.0,
         "system": "Be brief.",
         "messages": [{"role": "user", "content": "hi"}],
         "tools": [{
@@ -181,7 +222,7 @@ def test_anthropic_request_puts_system_tools_and_limit_where_the_api_wants_them(
 def test_anthropic_without_tools_sends_no_tool_fields():
     client = FakeAnthropic(message("end_turn", text("Hello")))
     converse(AnthropicAdapter(client), ToolRegistry())
-    assert set(client.calls[0]) == {"model", "max_tokens", "system", "messages"}
+    assert set(client.calls[0]) == {"model", "max_tokens", "timeout", "system", "messages"}
 
 
 def test_anthropic_parallel_results_go_back_in_one_user_message_with_error_flags(registry):
@@ -233,6 +274,32 @@ def test_anthropic_accepts_a_history_it_did_not_produce(registry):
     ]
 
 
+def test_anthropic_developer_messages_become_part_of_the_system_prompt(registry):
+    history = [
+        {"role": "system", "content": "One."},
+        {"role": "developer", "content": "Two."},
+        {"role": "user", "content": "hi"},
+    ]
+    client = FakeAnthropic(message("end_turn", text("x")))
+    converse(AnthropicAdapter(client), registry, prompt=history)
+    assert client.calls[0]["system"] == "One.\n\nTwo."
+    assert client.calls[0]["messages"] == [{"role": "user", "content": "hi"}]
+
+
+@pytest.mark.parametrize("arguments", ["", None])
+def test_anthropic_accepts_a_history_with_empty_tool_arguments(registry, arguments):
+    call = {"id": "a", "type": "function", "function": {"name": "double", "arguments": arguments}}
+    history = [
+        {"role": "user", "content": "hi"},
+        {"role": "assistant", "content": None, "tool_calls": [call]},
+        {"role": "tool", "tool_call_id": "a", "content": "4"},
+    ]
+    client = FakeAnthropic(message("end_turn", text("x")))
+    result, _ = converse(AnthropicAdapter(client), registry, prompt=history)
+    assert result.status == "ok"
+    assert client.calls[0]["messages"][1]["content"][0]["input"] == {}
+
+
 @pytest.mark.parametrize("stop_reason", ["max_tokens", "model_context_window_exceeded"])
 def test_anthropic_cut_off_response_is_truncated_and_runs_no_tool(registry, stop_reason):
     client = FakeAnthropic(message(stop_reason, text("Let me"), tool_use("a", n=2)))
@@ -247,7 +314,21 @@ def test_anthropic_refusal_is_an_error_and_not_an_empty_answer(registry):
     assert "refusal" in (result.error or "")
 
 
-# Errors, the same for both
+# The same for both
+
+
+@pytest.mark.parametrize("with_tools", [True, False])
+def test_temperature_is_never_sent_and_the_request_timeout_always_is(registry, with_tools):
+    tools = registry if with_tools else ToolRegistry()
+    settings = Settings(model="some-model", temperature=0.7, request_timeout_s=7)
+    openai_client = FakeClient(text_response("ok"))
+    anthropic_client = FakeAnthropic(message("end_turn", text("ok")))
+    converse(OpenAIAdapter(openai_client), tools, settings=settings)
+    converse(AnthropicAdapter(anthropic_client), tools, settings=settings)
+    for [request] in (openai_client.calls, anthropic_client.calls):
+        assert "temperature" not in request
+        assert ("tools" in request) is with_tools
+        assert request["timeout"] == 7
 
 
 def openai(*script):

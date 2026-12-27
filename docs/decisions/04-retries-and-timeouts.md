@@ -12,6 +12,7 @@ Four separate guards:
 - Does **not** retry other `4xx` errors (400 invalid request, 401, 403, 404). Those are bugs or configuration problems, and retrying won't fix them.
 - Delay = `min(cap, base * 2**attempt)` with full jitter (`random.uniform(0, delay)`). If the response has a `retry-after-ms` or `retry-after` header (in seconds), the delay is at least that value. If the server asks for more than `max_retry_after_s` (60 s, for example a daily quota), we give up at once.
 - Defaults: `base=1s`, `cap=30s`, `max_retries=5`. When retries run out, the loop returns `status="api_error"` (see [03](03-error-handling.md)).
+- Each request is sent with `Settings.request_timeout_s` (default 60 s). It replaces any timeout set on the client.
 - The SDK client is built with `max_retries=0`, so retries happen in exactly one place and are fully visible in logs and tests.
 
 **b) Tool timeouts: inside `execute_tool_calls()`**
@@ -62,6 +63,7 @@ Four separate guards:
 | Retryable classification | `toolcall/client.py` → `is_retryable(exc)`, `retry_after_seconds(exc)` |
 | Client construction | `toolcall/client.py` → `make_client()` (`groq.Groq(max_retries=0)`, key from `GROQ_API_KEY` in the environment or `.env`) |
 | Tool and batch timeouts | `toolcall/executor.py` → `execute_tool_calls()`; `ToolSpec.timeout_s` in `toolcall/schema.py` |
+| Request timeout | `toolcall/loop.py` → `run_conversation()` |
 | Turn guard | `toolcall/loop.py` → `run_conversation()` |
 | Defaults and `GROQ_MODEL` override | `toolcall/config.py` → `Settings`, `Settings.from_env()` |
 | Tests | `tests/unit/test_client_retry.py`, `tests/unit/test_executor.py` (timeouts), `tests/unit/test_loop.py` (turn guard), `tests/unit/test_config.py` |
@@ -86,3 +88,4 @@ This record was first written for the Anthropic Messages API, before any code ex
 6. **Shortcut rejected:** changing the default model here. Groq has retired it for most accounts, but the replacement is the project owner's choice.
 7. **Later change:** the owner approved a new default, `qwen/qwen3.8-27b`. The test was changed first and failed on the old model.
 8. **Later change:** `max_completion_tokens` went from 1024 to 512, after two prompts in the second live run used up all 5 retries on "Request too large". The test was written first and failed on 1024.
+9. **Later change:** the loop now sends `request_timeout_s` with each request. Before, only `make_client()` used it, so it had no effect on a client you built yourself, including every OpenAI and Anthropic client ([08](08-provider-adapters.md)).
