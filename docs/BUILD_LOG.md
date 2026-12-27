@@ -177,3 +177,11 @@ Both runs used `qwen/qwen3.8-27b` with the 512-token output limit. Neither finis
 - **Evidence:** 225 passed with the network blocked, and no `ruff` 0.17.8 or `pyright` 1.1.414 errors, all locally. The new CI settings have not run on GitHub yet; they will when this change is in a pull request to `main`.
 - **Decision record:** [05](decisions/05-testing-strategy.md) (unchanged)
 - Commit: "chore: adopt ruff 0.17.8 and type-check the unit tests"
+
+## Iteration 15: provider adapters
+
+- **What we did:** added `toolcall/providers.py`, with adapters that let an OpenAI or Anthropic client run the same loop. They also work with trace recording and replay. The loop and the retry code each gained one check for the new `ProviderError`; Groq requests and responses did not change.
+- **What we did NOT do:** call OpenAI or Anthropic, or install their SDKs. **Both adapters are tested with offline fakes only.** No dependency was added.
+- **Evidence:** red: `tests/unit/test_providers.py` failed on the missing module. Green: 269 passed with the network blocked, 44 of them new, and no `ruff` or `pyright` errors. All 20 deliberate faults in scratch copies were caught.
+- **Decision record:** [08](decisions/08-provider-adapters.md)
+- Commit: "feat(providers): add OpenAI and Anthropic adapters"

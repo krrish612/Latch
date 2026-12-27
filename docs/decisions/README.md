@@ -15,6 +15,7 @@ This folder records every architectural and logic decision in Latch, a Groq tool
 | 05 | [Testing strategy](05-testing-strategy.md) | Accepted | A pytest unit suite with zero network calls, plus a 20-prompt E2E runner that reports pass/fail, latency and turns. |
 | 06 | [Execution policies](06-execution-policies.md) | Accepted | Opt-in per-tool rules: run alone, run in a group's order, reuse results, cap calls, require approval. |
 | 07 | [Trace and replay](07-trace-and-replay.md) | Accepted | Opt-in JSON recording of a conversation, and an offline replay that reports what changed. |
+| 08 | [Provider adapters](08-provider-adapters.md) | Accepted | Wrap an OpenAI or Anthropic client so that it looks like a Groq client to the loop. Tested offline only. |
 
 ## Overall flow
 
@@ -26,6 +27,7 @@ run_conversation()  ── turn counter ── max_turns hit? ──► status="
    │
    ▼
 call_with_backoff(client.chat.completions.create, ...)      [04]
+   │   client: Groq, or an adapter around OpenAI or Anthropic [08]
    │   429/5xx/connection → sleep(backoff+jitter) → retry (capped)
    │   retries exhausted or other 4xx ──────────────────────► status="api_error"
    ▼
@@ -67,10 +69,11 @@ Latch/
 │   ├── schema.py      # 01  function → tool schema + Pydantic model
 │   ├── registry.py    # 01  ToolRegistry, ToolSpec (incl. timeout_s, policies)
 │   ├── executor.py    # 02/06  scheduling, per-call checks, RunState
-│   ├── errors.py      # 03  ToolError, error formatting
+│   ├── errors.py      # 03/08  ToolError, ProviderError, error formatting
 │   ├── client.py      # 04  call_with_backoff, make_client
 │   ├── loop.py        # 02/03/04/06  run_conversation, ConversationResult
 │   ├── trace.py       # 07  record_conversation, save_trace, load_trace, replay
+│   ├── providers.py   # 08  GroqAdapter, OpenAIAdapter, AnthropicAdapter
 │   ├── config.py      # 04  Settings (timeouts, retries, max_turns, model)
 │   └── tools/         # weather, calculator, currency, stocks, math_tools
 ├── tests/
