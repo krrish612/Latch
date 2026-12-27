@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from typing import Any, Protocol, TypedDict
 
 from toolcall.errors import ProviderError
-from toolcall.executor import read_field
+from toolcall.executor import parse_arguments, read_field
 
 
 class ChatRequest(TypedDict):
@@ -26,6 +26,7 @@ class ChatRequest(TypedDict):
     parallel_tool_calls: bool
     temperature: float
     max_completion_tokens: int
+    timeout: float
 
 
 class ChatMessage(TypedDict):
@@ -72,14 +73,39 @@ class GroqAdapter(_Adapter):
 
 
 class OpenAIAdapter(_Adapter):
-    """For `openai.OpenAI(max_retries=0)`. Uses the Chat Completions API."""
+    """For `openai.OpenAI(max_retries=0)`. Uses the Chat Completions API.
+
+    The two options are sent only when set, because some models reject them. GPT-5.4 to 5.6 need
+    `reasoning_effort="none"` to call tools here.
+    """
+
+    def __init__(
+        self, client: Any, *, reasoning_effort: str | None = None, parallel_tool_calls: bool | None = None
+    ) -> None:
+        super().__init__(client)
+        self._reasoning_effort = reasoning_effort
+        self._parallel_tool_calls = parallel_tool_calls
 
     def _create(self, **request: Any) -> Any:
-        kwargs = {key: request[key] for key in ("model", "messages", "max_completion_tokens")}
+        kwargs = {key: request[key] for key in ("model", "messages", "max_completion_tokens", "timeout")}
         # Temperature is left out because reasoning models reject it.
+        if self._reasoning_effort is not None:
+            kwargs["reasoning_effort"] = self._reasoning_effort
         if request["tools"]:  # an empty list is rejected
-            kwargs |= {key: request[key] for key in ("tools", "tool_choice", "parallel_tool_calls")}
-        return _call(self._client.chat.completions.create, kwargs)
+            kwargs |= {key: request[key] for key in ("tools", "tool_choice")}
+            if self._parallel_tool_calls is not None:
+                kwargs["parallel_tool_calls"] = self._parallel_tool_calls
+        response = _call(self._client.chat.completions.create, kwargs)
+
+        choice = (read_field(response, "choices") or [None])[0]
+        message = read_field(choice, "message")
+        refusal = read_field(message, "refusal")
+        if refusal:  # comes back as a success with no content
+            raise ProviderError(f"The model declined to answer: {refusal}")
+        if read_field(choice, "finish_reason") == "length":  # any tool call may be incomplete
+            text = read_field(message, "content")
+            return {"choices": [{"finish_reason": "length", "message": {"content": text, "tool_calls": []}}]}
+        return response
 
 
 class AnthropicAdapter(_Adapter):
@@ -99,9 +125,11 @@ class AnthropicAdapter(_Adapter):
             "model": request["model"],
             "max_tokens": request["max_completion_tokens"],
             "messages": self._to_messages(messages),
+            # Without one, the SDK raises ValueError for a large max_tokens.
+            "timeout": request["timeout"],
         }
         # Temperature is left out because Claude 4.7 and later reject any value but 1.
-        system = "\n\n".join(m["content"] for m in messages if m["role"] == "system")
+        system = "\n\n".join(m["content"] for m in messages if m["role"] in ("system", "developer"))
         if system:
             kwargs["system"] = system
         if request["tools"]:
@@ -145,7 +173,7 @@ class AnthropicAdapter(_Adapter):
             function = call["function"]
             blocks.append({
                 "type": "tool_use", "id": call["id"], "name": function["name"],
-                "input": json.loads(function["arguments"]),
+                "input": parse_arguments(function["arguments"]),
             })
         return blocks
 

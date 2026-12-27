@@ -143,6 +143,7 @@ def run_conversation(
                 parallel_tool_calls=True,
                 temperature=s.temperature,
                 max_completion_tokens=s.max_completion_tokens,
+                timeout=s.request_timeout_s,
             )
         except (groq.GroqError, ProviderError) as exc:
             log.error("API call failed on turn %d: %s", turn, exc)

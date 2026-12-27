@@ -174,7 +174,7 @@ Both runs used `qwen/qwen3.8-27b` with the 512-token output limit. Neither finis
 - **What we did:** moved CI from `ruff` 0.15.10 to 0.17.8 and fixed the 17 findings it reports. Fixed the 18 `pyright` errors in `tests/unit`, so CI now checks all of `toolcall` and `tests`.
 - **Behaviour:** nothing in `toolcall/` should act differently. The changes there are import locations, two comments, one type annotation without quotes, two nested `if`s joined into one, and `Decimal(1)` in place of `Decimal("1")`.
 - **What we did NOT do:** silence any finding with `noqa` or `type: ignore`, or add either checker to the project dependencies.
-- **Evidence:** 225 passed with the network blocked, and no `ruff` 0.17.8 or `pyright` 1.1.414 errors, all locally. The new CI settings have not run on GitHub yet; they will when this change is in a pull request to `main`.
+- **Evidence:** 225 passed with the network blocked, and no `ruff` 0.17.8 or `pyright` 1.1.414 errors, all locally. The new CI settings then passed on GitHub in run `52098708485` (PR #9), with `ruff` 0.17.8 and `pyright` checking the unit tests too.
 - **Decision record:** [05](decisions/05-testing-strategy.md) (unchanged)
 - Commit: "chore: adopt ruff 0.17.8 and type-check the unit tests"
 
@@ -185,3 +185,22 @@ Both runs used `qwen/qwen3.8-27b` with the 512-token output limit. Neither finis
 - **Evidence:** red: `tests/unit/test_providers.py` failed on the missing module. Green: 269 passed with the network blocked, 44 of them new, and no `ruff` or `pyright` errors. All 20 deliberate faults in scratch copies were caught.
 - **Decision record:** [08](decisions/08-provider-adapters.md)
 - Commit: "feat(providers): add OpenAI and Anthropic adapters"
+
+## Iteration 16: provider adapter review and fifth live run
+
+- **Live run 5 was blocked, so neither adapter has been verified live.**
+
+  | Provider | Result |
+  |---|---|
+  | OpenAI | Not run: `OPENAI_API_KEY` is missing |
+  | Anthropic | One request, rejected with `400` "Your credit balance is too low". The adapter reported it as `api_error`. No model answered |
+
+- **What we did:** reviewed the adapters from iteration 15 and fixed what we found.
+  - `Settings.request_timeout_s` is now sent with every request, **including to Groq**, and replaces a timeout set on the client. Clients from `make_client()` already used the same setting.
+  - `OpenAIAdapter` takes optional `reasoning_effort` and `parallel_tool_calls`, and sends each only when it is set. Before, `parallel_tool_calls` was always sent with tools.
+  - A cut-off OpenAI tool call no longer runs, and an OpenAI refusal is now `api_error` instead of an empty `ok`.
+  - For Anthropic, `developer` messages join the system prompt. Empty tool arguments in a history and large output limits no longer raise an exception.
+- **What we did NOT do:** support OpenAI's Responses API, which GPT-6 Astra and GPT-6.1 Sol need for tool calls, or choose `reasoning_effort` from the model name. No dependency was added.
+- **Evidence:** red: 14 tests failed before the fixes. Green: 280 passed with the network blocked, and no `ruff` 0.17.8 or `pyright` 1.1.414 errors. All 11 deliberate faults in scratch copies were caught, including sending `temperature` to OpenAI with tools, which the old tests missed. A scratch script also ran both adapters through the real SDKs (`openai` 2.37.0, `anthropic` 2.25.0) with mocked HTTP responses. It is not in the repo, so CI does not repeat it.
+- **Decision records:** [08](decisions/08-provider-adapters.md), [04](decisions/04-retries-and-timeouts.md)
+- Commit: "fix(providers): correct timeouts, cut-off calls, refusals and optional parameters"

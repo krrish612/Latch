@@ -123,7 +123,15 @@ result = run_conversation(
 )
 ```
 
-**These two adapters have only been tested offline with fakes, never against the real APIs.** `Settings.temperature` is not sent, because many of their models reject it. The other limits are in [record 08](docs/decisions/08-provider-adapters.md).
+**These two adapters have never completed a call to the real APIs.** They are tested offline, with fakes and through the real SDKs with mocked responses.
+
+- **GPT-5.4 to 5.6:** use `OpenAIAdapter(client, reasoning_effort="none")`. OpenAI's Chat Completions API [does not support tool calls](https://developers.openai.com/api/docs/guides/migrate-to-responses) on these models with any other value.
+- **GPT-6 Astra and GPT-6.1 Sol are not supported yet.** They need OpenAI's Responses API for tool calls.
+- **Parallel calls on OpenAI:** `parallel_tool_calls` is sent only if you set it, as in `OpenAIAdapter(client, parallel_tool_calls=False)`.
+- **Timeout:** `Settings.request_timeout_s` (60 seconds) applies to every request and replaces a timeout set on the client. This includes Groq clients.
+- **Temperature:** `Settings.temperature` is not sent, because many of their models reject it.
+
+The other limits are in [record 08](docs/decisions/08-provider-adapters.md).
 
 ## Tests
 

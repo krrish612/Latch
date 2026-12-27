@@ -33,7 +33,7 @@ The assistant message is rebuilt before the tool messages go in: same content, i
 | `asyncio` + `AsyncGroq` | Better at very high fan-out, but it forces every tool to be async (or wrapped) and makes cancellation and testing more complex. Overkill for 5 tools. Revisit if tools go async-native. |
 | `ProcessPoolExecutor` | Real CPU parallelism and killable workers, but pickling overhead, slow startup, and awkward Windows behaviour. None of our tools is CPU-bound. |
 | One combined message for all results | Violates the API contract (see above). |
-| `parallel_tool_calls=False` | Gives up the latency win. The loop always sends `True`; whether it has an effect depends on the model. |
+| `parallel_tool_calls=False` | Gives up the latency win. The loop always sends `True` to Groq; whether it has an effect depends on the model. |
 
 **Known costs:**
 - **Threads can't be killed.** A timeout stops *waiting*, but the worker keeps running until the function returns. We use `pool.shutdown(wait=False, cancel_futures=True)` so a hung tool doesn't block the turn. Tools that do I/O must still pass their own socket timeouts. This is documented in [04](04-retries-and-timeouts.md).
