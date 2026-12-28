@@ -1,6 +1,11 @@
 # Latch
 
-A small Python layer that lets models on the [Groq](https://groq.com) API call your Python functions as tools.
+[![CI](https://github.com/krrish612/Latch/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/krrish612/Latch/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+A small Python layer that lets language models call your typed Python functions as tools. It uses the [Groq](https://groq.com) API by default, and has optional adapters for OpenAI and Anthropic that are tested offline only.
+
+**Website:** [latch-site-xi.vercel.app](https://latch-site-xi.vercel.app) has a step-by-step setup guide for PowerShell, bash/zsh and CMD, and a trace demo.
 
 - Builds tool schemas from type hints and docstrings, and validates arguments with the same model.
 - Runs the tool calls of one turn in parallel, with per-tool and per-turn timeouts.
@@ -8,6 +13,19 @@ A small Python layer that lets models on the [Groq](https://groq.com) API call y
 - Turns every tool failure into a message the model can read, so bad model output does not crash the loop.
 - Retries rate limits, server errors and network failures with exponential backoff and jitter.
 - Stops after a fixed number of turns and reports a status instead of raising.
+- Records a conversation to JSON and replays it offline to show what changed.
+
+## Status
+
+- **Version:** 0.1.0, paused here for now.
+- **Offline:** 280 unit tests pass with the network blocked.
+- **Groq:** tested live. Two complete runs passed 19 and 17 of 20 prompts; [later runs were cut short](#live-results).
+- **OpenAI and Anthropic:** no call to the real APIs has completed.
+- **Never run live:** execution policies and trace recording.
+
+## Contents
+
+[Quickstart](#quickstart) · [Execution policies](#execution-policies) · [Traces and replay](#traces-and-replay) · [Other providers](#other-providers) · [Tests](#tests) · [How it works](#how-it-works) · [Sample tools](#sample-tools-use-fixed-data) · [License](#license)
 
 ## Quickstart
 
@@ -23,6 +41,8 @@ cp .env.example .env           # then put your GROQ_API_KEY in .env
 ```
 
 `.env` is ignored by git. Never commit it.
+
+Install Latch from this repo, as above. The `latch` package on PyPI belongs to LatchBio and is a different project.
 
 The default model is `qwen/qwen3.8-27b`, which [supports parallel tool calls](https://console.groq.com/docs/tool-use). It is a [Groq preview model](https://console.groq.com/docs/models), so Groq may withdraw it at short notice. To use another model, set `GROQ_MODEL` in `.env`.
 
@@ -150,17 +170,20 @@ RUN_E2E=1 python -m tests.e2e.run_e2e
 # Windows PowerShell: $env:RUN_E2E = "1"; python -m tests.e2e.run_e2e
 ```
 
-Status: two complete live runs on `qwen/qwen3.8-27b` passed 19 and 17 of 20 prompts. Two later runs with a lower output limit were cut short: one passed 11 before the daily quota ran out, and one passed 15 of the 16 prompts it finished.
+### Live results
+
+Two complete live runs on `qwen/qwen3.8-27b` passed 19 and 17 of 20 prompts. Two later runs with a lower output limit were cut short: one passed 11 before the daily quota ran out, and one passed 15 of the 16 prompts it finished.
 
 - `error-negative-root` failed every time. The second run showed why: the model sent `16` instead of `-16`. The first and fourth runs did not record arguments.
 - Two more prompts failed in the second run, because Groq rejected requests that reserved 1,024 output tokens. The default is now 512. Both prompts passed in the fourth run, and that error has not come back, but no complete run has used 512 yet.
 - No prompt covers the execution policies or trace recording.
+- A fifth run, for the adapters, got no model answer: there was no OpenAI key, and Anthropic refused the one request because the account was low on credit.
 
 If your Groq tier allows more and answers come back as `truncated`, raise the limit with `Settings(max_completion_tokens=...)`. Details are in the [build log](docs/BUILD_LOG.md).
 
 ## How it works
 
-`run_conversation()` sends the prompt and tool schemas to Groq. If the model asks for tools, Latch runs them, sends the results back, and repeats until the model answers.
+`run_conversation()` sends the prompt and tool schemas to the model. If the model asks for tools, Latch runs them, sends the results back, and repeats until the model answers.
 
 | File | Role |
 |---|---|
