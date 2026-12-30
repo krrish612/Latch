@@ -225,5 +225,5 @@ Both runs used `qwen/qwen3.8-27b` with the 512-token output limit. Neither finis
 - **Fixed after the live run:** `printable()` escapes non-ASCII text in the call details, because a Windows cp1252 pipe cannot print it and the runner would crash. The live run had forced UTF-8 output, so **this fix is tested offline only**.
 - **What we did NOT do:** run the prompts again, or change any case. No prompt covers wrong types, missing fields, malformed JSON or unknown tools, so **those were verified offline only**.
 - **Evidence:** red: each of the 6 new tests failed before its code existed. Green: 286 passed with the network blocked, and no `ruff` 0.17.8 or `pyright` 1.1.414 errors. A scratch script, not in the repo, also ran all 20 prompts offline with 8 bad calls added to each: no crashes, and every bad call returned an error to the model.
-- **Decision record:** [05](decisions/05-testing-strategy.md) (unchanged)
+- **Decision record:** [05](decisions/05-testing-strategy.md) (updated in a follow-up change)
 - Commit: "test(e2e): print each case as it finishes"
