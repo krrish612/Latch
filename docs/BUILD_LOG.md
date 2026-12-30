@@ -204,3 +204,26 @@ Both runs used `qwen/qwen3.8-27b` with the 512-token output limit. Neither finis
 - **Evidence:** red: 14 tests failed before the fixes. Green: 280 passed with the network blocked, and no `ruff` 0.17.8 or `pyright` 1.1.414 errors. All 11 deliberate faults in scratch copies were caught, including sending `temperature` to OpenAI with tools, which the old tests missed. A scratch script also ran both adapters through the real SDKs (`openai` 2.37.0, `anthropic` 2.25.0) with mocked HTTP responses. It is not in the repo, so CI does not repeat it.
 - **Decision records:** [08](decisions/08-provider-adapters.md), [04](decisions/04-retries-and-timeouts.md)
 - Commit: "fix(providers): correct timeouts, cut-off calls, refusals and optional parameters"
+
+## Iteration 17: per-case live output and sixth live run
+
+- **What we did:** the E2E runner now prints and flushes each case as it finishes, so a killed run keeps its results. An interrupted run still prints a summary. Each case also shows its parallel calls, retries and `429` messages, with the organization id hidden. Only `tests/e2e/run_e2e.py` and its unit tests changed; `toolcall/` did not.
+- **Live result:** one run of the 20 prompts against `qwen/qwen3.8-27b` took 321 s. **All 20 finished without crashing, and 18 passed their checks.** It is the first complete run with the 512-token output limit.
+
+  | Question | Run 6 |
+  |---|---|
+  | Tools called | 5 of 5 |
+  | Parallel cases | 4 of 4 passed, with 2, 3, 2 and 3 calls in one turn |
+  | Error cases | 4 of 5 passed |
+  | Rate-limit retries | 36, all naming the limit of 7,000 input tokens per minute; every one recovered |
+  | `429` "Request too large" | None |
+  | Truncated answers | None |
+
+- **The two failures were model mistakes, not bugs in Latch:**
+  - `single-weather`: the model sent `巴黎` (Paris), got a safe error, then retried with `Paris`. The case expects one call and no error.
+  - `error-negative-root`: the model sent `{"x": 16}` instead of `-16`, so `square_root` correctly returned 4.0 with `is_error=False`. The arguments in run 4 were not logged, so the cause of that failure stays unknown.
+- **Fixed after the live run:** `printable()` escapes non-ASCII text in the call details, because a Windows cp1252 pipe cannot print it and the runner would crash. The live run had forced UTF-8 output, so **this fix is tested offline only**.
+- **What we did NOT do:** run the prompts again, or change any case. No prompt covers wrong types, missing fields, malformed JSON or unknown tools, so **those were verified offline only**.
+- **Evidence:** red: each of the 6 new tests failed before its code existed. Green: 286 passed with the network blocked, and no `ruff` 0.17.8 or `pyright` 1.1.414 errors. A scratch script, not in the repo, also ran all 20 prompts offline with 8 bad calls added to each: no crashes, and every bad call returned an error to the model.
+- **Decision record:** [05](decisions/05-testing-strategy.md) (unchanged)
+- Commit: "test(e2e): print each case as it finishes"
