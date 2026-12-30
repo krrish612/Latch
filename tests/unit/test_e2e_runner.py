@@ -1,5 +1,7 @@
 """The E2E runner's own logic, checked offline with the scripted client."""
 
+import io
+import sys
 from collections import Counter
 
 import pytest
@@ -138,3 +140,84 @@ def test_main_makes_no_client_unless_run_e2e_is_1(monkeypatch, capsys):
     monkeypatch.setattr(run_e2e, "make_client", lambda settings: pytest.fail("client created"))
     assert run_e2e.main() == 2
     assert "RUN_E2E=1" in capsys.readouterr().out
+
+
+def run_main(monkeypatch, cases, *script):
+    """Run main() offline. Returns what had been flushed at each API call, and the final output."""
+    raw = io.BytesIO()
+    stdout = io.TextIOWrapper(raw, encoding="utf-8")
+    client = FakeClient(*script)
+    create = client.completions.create
+    flushed = []
+
+    def recording_create(**request):
+        flushed.append(raw.getvalue().decode())
+        return create(**request)
+
+    monkeypatch.setattr(client.completions, "create", recording_create)
+    monkeypatch.setenv("RUN_E2E", "1")
+    monkeypatch.setattr(run_e2e, "load_dotenv", lambda: None)
+    monkeypatch.setattr(run_e2e.Settings, "from_env", lambda: Settings())
+    monkeypatch.setattr(run_e2e, "make_client", lambda settings: client)
+    monkeypatch.setattr(run_e2e, "CASES", cases)
+    monkeypatch.setattr(run_e2e.time, "sleep", lambda seconds: None)
+    monkeypatch.setattr(sys, "stdout", stdout)
+    try:
+        run_e2e.main()
+    except KeyboardInterrupt:
+        pass
+    stdout.flush()
+    return flushed, raw.getvalue().decode()
+
+
+def test_each_case_is_flushed_before_the_next_one_starts(monkeypatch):
+    cases = [Case("first", "test", "p", {"get_weather": 2}, min_parallel=2), Case("second", "test", "p")]
+    flushed, _ = run_main(
+        monkeypatch, cases, tool_calls_response(PARIS, TOKYO), text_response("x"), text_response("y"),
+    )
+    [line] = [text for text in flushed[2].splitlines() if "first" in text]
+    assert line.startswith("PASS first ")
+    assert "get_weather x2" in line and "parallel=2" in line and "retries=0" in line and "429s=0" in line
+
+
+def test_failed_case_flushes_its_calls_and_429_messages_without_the_organization(monkeypatch):
+    cases = [Case("bad", "test", "p", {"calculator": 1}), Case("second", "test", "p")]
+    limited = status_error(429)
+    limited.args = ("Rate limit reached in organization `org_abc123`: Limit 7000",)
+    flushed, _ = run_main(
+        monkeypatch, cases, limited, tool_calls_response(NEGATIVE), text_response("x"), text_response("y"),
+    )
+    assert "FAIL bad " in flushed[3] and "retries=1 429s=1" in flushed[3]
+    assert 'turn 1: square_root({"x": -4}) is_error=True -> {"error": "Cannot take' in flushed[3]
+    assert "Limit 7000" in flushed[3]
+    assert "org_abc123" not in flushed[3]
+
+
+def test_interrupted_run_still_prints_the_summary_of_finished_cases(monkeypatch):
+    cases = [Case("first", "test", "p"), Case("second", "test", "p")]
+    _, out = run_main(monkeypatch, cases, text_response("x"), KeyboardInterrupt())
+    assert "PASS first " in out
+    assert "1/1 passed" in out
+    assert "Finished 1 of 2 prompts" in out
+
+
+def test_passed_error_case_flushes_its_calls_as_evidence(monkeypatch):
+    cases = [Case("bad-args", "error", "p", {"square_root": 1}, expect_error=True)]
+    _, out = run_main(monkeypatch, cases, tool_calls_response(NEGATIVE), text_response("x"))
+    assert "PASS bad-args " in out
+    assert 'square_root({"x": -4}) is_error=True -> {"error": "Cannot take' in out
+
+
+def test_final_api_error_hides_the_organization(monkeypatch):
+    limited = status_error(429, headers={"retry-after": "9999"})
+    limited.args = ("Rate limit reached in organization `org_abc123`: Limit 7000",)
+    _, out = run_main(monkeypatch, [Case("limited", "test", "p")], limited)
+    assert "status: api_error" in out and "Limit 7000" in out
+    assert "org_abc123" not in out
+
+
+def test_call_details_can_be_printed_on_a_windows_pipe():
+    paris = tool_call("6", "get_weather", '{"city": "\u5df4\u9ece"}')
+    [detail] = run(make_case(), tool_calls_response(paris), text_response("x")).details
+    assert "\\u5df4\\u9ece" in detail
+    detail.encode("cp1252")
