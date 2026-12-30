@@ -23,12 +23,18 @@ Case("parallel-weather", "parallel", "What's the weather in Paris and in Tokyo?"
 
 - Categories: single call (4), parallel calls (4), bad args and edge cases (5), chained calls (4), no-tool (3).
 - For each case it records pass/fail, which check failed, latency (including retry waits), turn count and the tools called, then prints a summary table.
+- **Live output:** each case is printed and flushed as it finishes, with its parallel calls, retries and `429` messages (organization id hidden). A killed run keeps those lines. An interrupted run (Ctrl+C or an exception) also prints the summary of the finished cases.
 - **Pass criteria check behaviour, not wording:** the run ended with `status="ok"`; the right tools were called the right number of times; parallel cases issued their calls in one turn; chained cases took enough turns; error cases, and only those, produced a tool error. Error cases may retry the same tool.
-- A failed case also prints each tool call's arguments, error flag and output (cut to 200 characters), and how long it waited for retries.
+- A failed case also prints each tool call's arguments, error flag and output (cut to 200 characters), and how long it waited for retries. An error case prints its calls in the live output even when it passes. Non-ASCII text in these lines is escaped, because a Windows cp1252 pipe cannot print it. **The escaping is tested offline only.**
 - The runner's own checks are unit-tested offline.
 - **First live run:** 19 of 20 passed on `qwen/qwen3.8-27b`. The [build log](../BUILD_LOG.md) (iteration 9) has the details.
 - **Second live run:** 17 of 20 passed (iteration 11). `error-negative-root` failed again, and the new output showed that the model had sent `16` instead of `-16`. The other two failures were rate limits ([04](04-retries-and-timeouts.md)).
 - **Third and fourth live runs:** both stopped early (iteration 13). The fourth passed 15 of the 16 cases it finished.
+- **Sixth live run** (iteration 17; the fifth, for the provider adapters, was blocked): all 20 prompts finished without crashing in 321 s, and **18 of 20 passed**.
+  - All 5 tools were called. 4 of 4 parallel cases passed, with 2, 3, 2 and 3 calls in one turn, and 4 of 5 error cases passed.
+  - 36 rate-limit retries, all naming the limit of 7,000 input tokens per minute. No "Request too large" errors and no truncated answers.
+  - Both failures were wrong arguments from the model. `single-weather` sent `巴黎` (Paris), got a safe error and retried with `Paris`. `error-negative-root` sent `16` instead of `-16`, so the tool returned 4.0 with `is_error=False`. The arguments in run 4 were not logged, so that failure stays unexplained.
+- No prompt covers wrong types, missing fields, malformed JSON or unknown tools. **Those are verified offline only.**
 - No prompt covers the execution policies in [06](06-execution-policies.md) or trace recording in [07](07-trace-and-replay.md).
 
 ## 2. Why we chose this approach
@@ -61,7 +67,7 @@ Case("parallel-weather", "parallel", "What's the weather in Paris and in Tokyo?"
 | Network block | `tests/conftest.py` → `_block_network` (autouse, session scope) |
 | Unit tests | `tests/unit/` → `test_schema.py`, `test_tools.py`, `test_calculator.py`, `test_errors.py`, `test_executor.py`, `test_timeouts.py`, `test_client_retry.py`, `test_config.py`, `test_loop.py`, `test_network_block.py`, `test_e2e_runner.py` |
 | E2E cases | `tests/e2e/cases.py` → `Case`, `CASES` |
-| E2E runner and report | `tests/e2e/run_e2e.py` → `main()`, `run_case()`, `check()`, `call_details()`, `print_report()` |
+| E2E runner and report | `tests/e2e/run_e2e.py` → `main()`, `run_case()`, `check()`, `call_details()`, `printable()`, `hide_organization()`, `print_case()`, `print_report()` |
 | Commands | `python -m pytest` (unit) · `RUN_E2E=1 python -m tests.e2e.run_e2e` (E2E) |
 
 ## 5. Superseded design
@@ -84,3 +90,5 @@ This record was first written for the Anthropic Messages API, before any code ex
 6. **Dropped from the original plan:** `--repeat N` and the JSON report. The summary table covers what is needed now.
 7. **Not done at that point:** no live Groq call was made, so the 20 prompts were untested against a real model.
 8. **Gap found by the first live run:** `error-negative-root` failed, but the report did not show what the model had sent. Failed cases now print their tool calls. The runner reads them from the `ConversationResult`, so `toolcall/` did not change.
+9. **Gap found by the fourth live run:** it was stopped during case 17 and lost its details, because the report was printed only at the end. Each case is now flushed as it finishes, and `main()` prints the summary in a `finally` block.
+10. **Bug found by the sixth live run:** the model sent a non-ASCII argument. The run had forced UTF-8 output; without that, a Windows cp1252 pipe would have crashed the runner. `printable()` now escapes such text.
